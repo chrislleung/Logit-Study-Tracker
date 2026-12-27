@@ -4,6 +4,23 @@ import { resolveStableRelationships } from './syncRelations';
 
 const ENTITIES = new Set(['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries']);
 
+async function recordOpenConflict(database, conflict) {
+  const existing = await database.syncConflicts
+    .where('recordId').equals(conflict.recordId)
+    .filter(row => row.workspaceId === conflict.workspaceId && row.entity === conflict.entity && row.status === 'open')
+    .first();
+  if (existing) {
+    await database.syncConflicts.update(existing.id, {
+      localPayload: conflict.localPayload,
+      remotePayload: conflict.remotePayload,
+      serverVersion: conflict.serverVersion,
+      updatedAt: new Date().toISOString()
+    });
+    return existing.id;
+  }
+  return database.syncConflicts.add(conflict);
+}
+
 export async function pushPending(database, session, client = createSupabaseClient()) {
   if (!client || !session) return { pushed: 0 };
   const pending = await database.syncOutbox.where('status').anyOf('pending', 'retry').sortBy('createdAt');
@@ -13,7 +30,7 @@ export async function pushPending(database, session, client = createSupabaseClie
       const result = await client.applyMutation(session, operation);
       const outcome = Array.isArray(result) ? result[0] : result;
       if (outcome?.accepted === false) {
-        await database.syncConflicts.add({ workspaceId: operation.workspaceId, entity: operation.entity, recordId: operation.recordId, localPayload: operation.payload, serverVersion: outcome.record_version, status: 'open', createdAt: new Date().toISOString() });
+        await recordOpenConflict(database, { workspaceId: operation.workspaceId, entity: operation.entity, recordId: operation.recordId, localPayload: operation.payload, serverVersion: outcome.record_version, status: 'open', createdAt: new Date().toISOString() });
         await database.syncOutbox.update(operation.operationId, { status: 'conflict', updatedAt: new Date().toISOString() });
         continue;
       }
@@ -52,7 +69,7 @@ export async function pullChanges(database, session, client = createSupabaseClie
         const pending = await database.syncOutbox.where('recordId').equals(change.record_id).toArray();
         const unresolved = pending.find(operation => operation.status === 'pending' || operation.status === 'retry');
         if (unresolved) {
-          await database.syncConflicts.add({
+          await recordOpenConflict(database, {
             workspaceId,
             entity: change.entity,
             recordId: change.record_id,

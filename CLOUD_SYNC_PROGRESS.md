@@ -19,7 +19,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Device/account lifecycle foundations | Implemented | Forward migration `202612270003_lifecycle_and_cleanup.sql`; UI and scheduled hosted cleanup pending |
 | Authentication/session persistence | In progress | Real Electron child-process smoke test verifies encrypted persistence, restart recovery, corruption rejection, and atomic replacement; PKCE, MFA, provider verification, and packaged UI verification pending |
 | Account switching/offline unlock | In progress | Account-specific DB naming and guest migration; encrypted offline unlock and full switch lifecycle pending |
-| Bidirectional synchronization worker | In progress | Real REST RPC push, stable relationship-aware journal pull, retry state, conflict persistence, durable cursor advancement, and 5s worker integrated; authenticated migration/restart convergence passed; edit/offline/conflict matrix pending |
+| Bidirectional synchronization worker | In progress | Real REST RPC push, stable relationship-aware journal pull, retry state, pending-operation conflict persistence with idempotent open-conflict updates, durable cursor advancement, and 5s worker integrated; authenticated migration/restart convergence passed; edit/offline/conflict matrix pending |
 | Shared timers | Not started | Protocol and UI pending |
 | Timer/duplicate protocol foundations | Implemented | `src/cloudSync/timers.js`, `duplicates.js`; backend/UI integration pending |
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
@@ -30,7 +30,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 
 ## Current verification
 
-* Current automated tests: 26 passed across 2 suites with `npm.cmd test -- --watchAll=false --runInBand`.
+* Current automated tests: 27 passed across 2 suites with `npm.cmd test -- --watchAll=false --runInBand`.
 * Production React build: passed.
 * Local Supabase CLI: 3.8.0; Docker stack started; migration reset passed.
 * Synthetic local backend smoke: authenticated RPC accepted, owner read returned one row, second-account read returned zero rows, direct REST insert was denied.

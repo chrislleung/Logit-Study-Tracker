@@ -7,7 +7,7 @@ class MemoryTable {
   async get(id) { return this.rows.find(row => row[this.key] === id); }
   async update(id, patch) { const row = await this.get(id); if (row) Object.assign(row, patch); }
   async delete(id) { this.rows = this.rows.filter(row => row[this.key] !== id); }
-  where(index) { return { equals: value => ({ first: async () => this.rows.find(row => row[index] === value), toArray: async () => this.rows.filter(row => row[index] === value) }) }; }
+  where(index) { return { equals: value => { const matches = () => this.rows.filter(row => row[index] === value); return { first: async () => matches()[0], toArray: async () => matches(), filter: predicate => ({ first: async () => matches().filter(predicate)[0], toArray: async () => matches().filter(predicate) }) }; } }; }
 }
 
 test('classifies existing records and never treats auth as cloud data', () => {
@@ -137,6 +137,7 @@ test('pull preserves a local unresolved edit and records a durable conflict', as
     pullJournal: async () => [{ revision: 1, entity: 'sessions', record_id: 'session-1', version: 2 }],
     getRecord: async () => ({ payload: { durationSeconds: 60 }, version: 2, updated_at: '2026-12-27T00:00:00Z', deleted_at: null })
   };
+  await pullChanges(database, { workspaceId: 'workspace-a' }, client);
   await pullChanges(database, { workspaceId: 'workspace-a' }, client);
   expect((await database.sessions.get(1)).durationSeconds).toBe(90);
   expect(database.syncConflicts.rows).toHaveLength(1);

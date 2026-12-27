@@ -804,7 +804,12 @@ function App() {
       const logSemesterId = logSubjectObj ? logSubjectObj.semesterId : activeSemesterId;
 
       const payload = { subject: logSubjectObj?.name || logFormData.subject, subjectId: logSubjectObj?.id || logFormData.subjectId || undefined, tag: logFormData.tag, startTime: start.toISOString(), endTime: end.toISOString(), durationSeconds: duration, semesterId: logSemesterId };
-      if(logFormData.id) { await updateRecord(db, 'sessions', logFormData.id, payload); } else { await addRecord(db, 'sessions', payload); }
+      try {
+        if(logFormData.id) { await updateRecord(db, 'sessions', logFormData.id, payload); } else { await addRecord(db, 'sessions', payload); }
+      } catch (error) {
+        console.error('Could not save study log', error);
+        return showAlert('Could Not Save Log', error?.message || 'The study log could not be saved.');
+      }
       setShowLogForm(false); 
       fetchSessions(activeSemesterId); 
       if (viewingGlobalCalendar) fetchGlobalSessions();
