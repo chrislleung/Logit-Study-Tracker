@@ -14,9 +14,10 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Stable IDs and schema migration | Locally verified | Dexie v4 migration; tests cover deterministic fallback, historical fixture coverage pending |
 | Atomic local outbox writes | In progress | `src/cloudSync/persistence.js`, `classOperations.js`, and core App CRUD are routed; import/export and legacy external mutation paths still need audit |
 | Supabase schema/RLS/RPC | Locally verified | CLI 3.8.0 + Docker; migration reset; synthetic two-user RPC/RLS check passed |
+| Device/account lifecycle foundations | Implemented | Forward migration `202612270003_lifecycle_and_cleanup.sql`; UI and scheduled hosted cleanup pending |
 | Authentication/session persistence | In progress | Local email/password, email-link request, session UI; secure Electron persistence, refresh rotation, PKCE, MFA pending |
 | Account switching/offline unlock | In progress | Account-specific DB naming and guest migration; encrypted offline unlock and full switch lifecycle pending |
-| Bidirectional synchronization worker | In progress | Real REST RPC push, journal pull, retry state and 5s worker integrated; bootstrap race handling and full convergence pending |
+| Bidirectional synchronization worker | In progress | Real REST RPC push, journal pull, retry state, conflict persistence, and 5s worker integrated; bootstrap race handling and full convergence pending |
 | Shared timers | Not started | Protocol and UI pending |
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
 | Sync Center/account UI | In progress | Guest/account panel and status indicator integrated; full Sync Center/conflict UI pending |

@@ -10,7 +10,13 @@ export async function pushPending(database, session, client = createSupabaseClie
   for (const operation of pending) {
     try {
       const result = await client.applyMutation(session, operation);
-      await database.syncOutbox.update(operation.operationId, { status: 'complete', serverRevision: result?.journal_revision || null, updatedAt: new Date().toISOString() });
+      const outcome = Array.isArray(result) ? result[0] : result;
+      if (outcome?.accepted === false) {
+        await database.syncConflicts.add({ workspaceId: operation.workspaceId, entity: operation.entity, recordId: operation.recordId, localPayload: operation.payload, serverVersion: outcome.record_version, status: 'open', createdAt: new Date().toISOString() });
+        await database.syncOutbox.update(operation.operationId, { status: 'conflict', updatedAt: new Date().toISOString() });
+        continue;
+      }
+      await database.syncOutbox.update(operation.operationId, { status: 'complete', serverRevision: outcome?.journal_revision || null, updatedAt: new Date().toISOString() });
       pushed += 1;
     } catch (error) {
       await database.syncOutbox.update(operation.operationId, markOperationFailed(operation));

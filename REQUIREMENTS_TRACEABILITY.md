@@ -14,6 +14,8 @@
 | retry primitives | `retry.js`, `src/cloudSync.test.js` | Locally verified; worker integration pending |
 | Supabase ownership/RLS | `supabase/migrations/202612270001_cloud_sync_foundation.sql` | Locally verified with synthetic two-user smoke |
 | server revision journal/RPC | same migration; local RPC smoke | Locally verified |
+| device authorization/revocation | `202612270003_lifecycle_and_cleanup.sql` | Implemented; local adversarial and UI tests pending |
+| deletion recovery/tombstones | migrations 001/003 | Implemented foundation; client recovery UI and scheduled hosted cleanup pending |
 | hosted Auth/OAuth/MFA/Storage | documented boundaries only | Awaiting hosted verification / implementation |
 | account lifecycle and offline unlock | no integrated implementation | Not started |
 | bidirectional synchronization | no integrated worker | Not started |
