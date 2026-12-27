@@ -1,5 +1,22 @@
+import { createOutboxOperation } from './cloudSync/outbox';
+import { createStableId, ensureStableId } from './cloudSync/ids';
+import { getActiveWorkspace } from './cloudSync/context';
+
 export const normalizeClassName = name => String(name || '').trim();
 export const classNameKey = name => normalizeClassName(name).toLocaleLowerCase();
+
+const shouldQueue = database => Boolean(database.syncOutbox && getActiveWorkspace().accountId);
+const withMetadata = (entity, record) => ({ ...record, stableId: ensureStableId(record, entity, record.id), updatedAt: new Date().toISOString(), deletedAt: record.deletedAt || null });
+const queue = async (database, entity, record) => {
+  if (!shouldQueue(database)) return;
+  await database.syncOutbox.add(createOutboxOperation({ workspaceId: getActiveWorkspace().workspaceId, entity, recordId: String(record.stableId || record.id), payload: record }));
+};
+const queueSessions = async (database, collection) => {
+  if (!shouldQueue(database) || !collection?.toArray) return;
+  for (const session of await collection.toArray()) {
+    await queue(database, 'sessions', await database.sessions.get(session.id));
+  }
+};
 
 export function findLegacySessionSubjectId(subjects, session) {
   const matches = subjects.filter(subject =>
@@ -26,7 +43,14 @@ export async function createClass(database, semesterId, name) {
   const subjects = await database.subjects.toArray();
   const validation = validateUniqueClassName(subjects, semesterId, name);
   if (!validation.valid) throw new Error(validation.error);
-  return database.subjects.add({ name: validation.name, semesterId });
+  const tables = [database.subjects];
+  if (shouldQueue(database)) tables.push(database.syncOutbox);
+  return database.transaction('rw', ...tables, async () => {
+    const record = withMetadata('subjects', { name: validation.name, semesterId, stableId: createStableId() });
+    const id = await database.subjects.add(record);
+    await queue(database, 'subjects', { ...record, id });
+    return id;
+  });
 }
 
 const linkedSessions = async (database, subject) => {
@@ -44,7 +68,9 @@ export async function applyClassOperation(database, options) {
   const { subjectId, destinationSemesterId, operation, incomingName, existingSubjectId, existingName } = options;
   if (!['rename', 'move', 'duplicate'].includes(operation)) throw new Error('Unsupported class operation.');
 
-  return database.transaction('rw', database.subjects, database.sessions, async () => {
+  const tables = [database.subjects, database.sessions];
+  if (shouldQueue(database)) tables.push(database.syncOutbox);
+  return database.transaction('rw', ...tables, async () => {
     const [source, subjects] = await Promise.all([database.subjects.get(subjectId), database.subjects.toArray()]);
     if (!source) throw new Error('The class no longer exists.');
     const targetSemesterId = operation === 'rename' ? source.semesterId : destinationSemesterId;
@@ -66,23 +92,31 @@ export async function applyClassOperation(database, options) {
 
     if (existing) {
       const existingSessions = await linkedSessions(database, existing);
-      await database.subjects.update(existing.id, { name: cleanExistingName });
+      await database.subjects.update(existing.id, { name: cleanExistingName, updatedAt: new Date().toISOString() });
       await existingSessions.modify({ subject: cleanExistingName, subjectId: existing.id });
+      await queue(database, 'subjects', withMetadata('subjects', { ...existing, name: cleanExistingName, id: existing.id }));
+      await queueSessions(database, existingSessions);
     }
 
     if (operation === 'duplicate') {
       const copy = { ...source, name: incomingValidation.name, semesterId: targetSemesterId };
       delete copy.id;
-      return { operation, subjectId: await database.subjects.add(copy) };
+      const copyRecord = withMetadata('subjects', { ...copy, stableId: createStableId() });
+      const newId = await database.subjects.add(copyRecord);
+      await queue(database, 'subjects', { ...copyRecord, id: newId });
+      return { operation, subjectId: newId };
     }
 
     const sourceSessions = await linkedSessions(database, source);
-    await database.subjects.update(source.id, { name: incomingValidation.name, semesterId: targetSemesterId });
+    await database.subjects.update(source.id, { name: incomingValidation.name, semesterId: targetSemesterId, updatedAt: new Date().toISOString() });
     await sourceSessions.modify({
       subject: incomingValidation.name,
       subjectId: source.id,
       semesterId: targetSemesterId
     });
+    await queueSessions(database, sourceSessions);
+    const updatedSource = await database.subjects.get(source.id);
+    await queue(database, 'subjects', updatedSource);
     return { operation, subjectId: source.id };
   });
 }

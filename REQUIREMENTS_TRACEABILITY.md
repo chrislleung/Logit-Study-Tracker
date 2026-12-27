@@ -9,7 +9,7 @@
 | stable IDs and relationship preservation | `src/cloudSync/ids.js`, v4 upgrade | In progress; legacy fixture verification pending |
 | structured data inventory | `DATA_SYNC_INVENTORY.md`, `classification.js` | Implemented |
 | durable sync metadata | Dexie `syncOutbox`, `syncCheckpoints`, `syncConflicts`, `workspaceMeta` | Implemented |
-| atomic app mutation tracking | `src/cloudSync/persistence.js`, routed `src/App.js` CRUD | In progress; class/import paths pending |
+| atomic app mutation tracking | `src/cloudSync/persistence.js`, `src/classOperations.js`, routed `src/App.js` CRUD | Locally verified for core CRUD and class creation; import/legacy paths pending |
 | conflict primitives | `conflicts.js`, `src/cloudSync.test.js` | Locally verified; server convergence pending |
 | retry primitives | `retry.js`, `src/cloudSync.test.js` | Locally verified; worker integration pending |
 | Supabase ownership/RLS | `supabase/migrations/202612270001_cloud_sync_foundation.sql` | Locally verified with synthetic two-user smoke |

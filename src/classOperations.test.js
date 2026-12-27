@@ -1,4 +1,6 @@
 import { applyClassOperation, classNameKey, createClass, findLegacySessionSubjectId, normalizeClassName, validateUniqueClassName } from './classOperations';
+import { setActiveWorkspace } from './cloudSync/context';
+import { createWorkspaceDescriptor } from './cloudSync/workspace';
 
 class MemoryTable {
   constructor(rows = []) { this.rows = rows.map(row => ({...row})); this.nextId = Math.max(0, ...rows.map(row => row.id || 0)) + 1; }
@@ -104,6 +106,17 @@ test('renaming does not claim ambiguous unlinked legacy sessions', async () => {
   await applyClassOperation(database, {subjectId: 1, destinationSemesterId: 10, operation: 'rename', incomingName: 'World History'});
   expect(await database.sessions.get(1)).toMatchObject({subject: 'History'});
   expect((await database.sessions.get(1)).subjectId).toBeUndefined();
+});
+
+test('class creation queues an account-scoped stable record operation atomically', async () => {
+  const database = memoryDb();
+  database.syncOutbox = new MemoryTable();
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test', accountId: 'user-a' }));
+  const id = await createClass(database, 10, 'Biology');
+  expect(await database.subjects.get(id)).toMatchObject({ name: 'Biology', stableId: expect.any(String) });
+  expect(database.syncOutbox.rows).toHaveLength(1);
+  expect(database.syncOutbox.rows[0].recordId).toBe((await database.subjects.get(id)).stableId);
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test' }));
 });
 
 test('move preserves semester totals mathematically and duplicate leaves totals unchanged', async () => {
