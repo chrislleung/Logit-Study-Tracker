@@ -29,3 +29,18 @@ db.version(2).stores({
     if (subjectId != null) session.subjectId = subjectId;
   });
 });
+
+// Cloud-sync metadata is deliberately kept separate from the existing academic
+// records. This lets guest mode and legacy identifiers continue working while
+// migrations add durable, account-scoped sync state around them.
+db.version(3).stores({
+  semesters: '++id, archived, stableId, updatedAt, deletedAt',
+  subjects: '++id, semesterId, stableId, updatedAt, deletedAt',
+  sessions: '++id, semesterId, subject, subjectId, stableId, updatedAt, deletedAt',
+  assessments: '++id, subjectId, type, stableId, updatedAt, deletedAt',
+  gradeEntries: '++id, subjectId, category, stableId, updatedAt, deletedAt',
+  syncOutbox: 'operationId, workspaceId, status, nextAttemptAt, entity, recordId, createdAt',
+  syncCheckpoints: 'workspaceId, cursor, updatedAt',
+  syncConflicts: '++id, workspaceId, entity, recordId, status, createdAt',
+  workspaceMeta: 'workspaceId, accountId, profile, updatedAt'
+});

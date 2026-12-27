@@ -39,6 +39,10 @@ A powerful, offline-first React application designed to help students track stud
 * **Styling:** CSS3 (with CSS Variables for theming)
 * **Desktop Wrapper:** Electron (Optional, for Windows executable)
 
+## Cloud-sync development
+
+Cloud synchronization is optional and is being developed on the `cloud-sync` branch. Guest mode remains the default. Use `.env.example` for an explicitly named local profile and `.env.test.example` for isolated integration tests. Never place production credentials in committed files. See `CLOUD_SYNC_ARCHITECTURE.md`, `SUPABASE_SETUP.md`, and `VERIFICATION_REPORT.md` for the current implementation boundary and release gates.
+
 ---
 
 ## Installation
