@@ -11,6 +11,6 @@
 
 ## Required before release
 
-The Electron shell must move to `contextIsolation: true`, `nodeIntegration: false`, a minimal preload allowlist, and OS-backed credential storage with no plaintext fallback. OAuth must use system-browser PKCE with state/redirect validation. These are release gates, not claims satisfied by the existing legacy shell.
+The Electron shell now uses `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, and a minimal preload allowlist in `public/preload.js`. OS-backed credential storage with no plaintext fallback and system-browser PKCE with state/redirect validation remain release gates.
 
 The model does not protect data from a privileged OS administrator, malware, or a compromised device. Same-OS-account isolation requires workspace encryption and OS-protected key lifecycle, which remains pending.

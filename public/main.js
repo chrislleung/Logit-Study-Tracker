@@ -59,9 +59,10 @@ function createWindow() {
     height: 800,
     icon: path.join(__dirname, 'icon.ico'), 
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
-      webSecurity: false 
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      webSecurity: true
     }
   });
   
@@ -120,9 +121,10 @@ ipcMain.on('open-video-window', (event, customVideoUrl) => {
     alwaysOnTop: true, 
     frame: false,      
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
-      webSecurity: false 
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      webSecurity: true
     }
   });
 

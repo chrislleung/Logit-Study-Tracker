@@ -559,15 +559,12 @@ function App() {
 
       socket.on('distracted', (data) => {
           if (isStudyingRef.current) {
-              if (window.require) {
-                  const { ipcRenderer } = window.require('electron');
-                  ipcRenderer.send('open-video-window', customVideoRef.current);
-              }
+              window.logitDesktop?.openVideoWindow(customVideoRef.current);
           }
       });
 
       socket.on('focused', () => {
-          if (window.require) { const { ipcRenderer } = window.require('electron'); ipcRenderer.send('close-video-window'); }
+          window.logitDesktop?.closeVideoWindow();
       });
       return () => socket.disconnect();
       // eslint-disable-next-line react-hooks/exhaustive-deps
