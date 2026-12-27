@@ -12,6 +12,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Architecture audit and inventory | Locally verified | `DATA_SYNC_INVENTORY.md`, architecture/security docs |
 | Isolated profile database names | Implemented | `src/db.js`, `src/cloudSync/profile.js`; packaged Electron profile verification pending |
 | Electron renderer boundary | Locally verified | `public/preload.js`, hardened BrowserWindows; packaged runtime verification pending |
+| Electron Windows packaging | Locally verified | `npm.cmd run electron:build`; unsigned NSIS/unpacked artifacts generated and ignored |
 | Stable IDs and schema migration | Locally verified | Dexie v4 migration; tests cover deterministic fallback, historical fixture coverage pending |
 | Atomic local outbox writes | In progress | `src/cloudSync/persistence.js`, `classOperations.js`, and core App CRUD are routed; import/export and legacy external mutation paths still need audit |
 | Supabase schema/RLS/RPC | Locally verified | CLI 3.8.0 + Docker; migration reset; synthetic two-user RPC/RLS check passed |

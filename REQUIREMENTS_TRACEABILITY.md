@@ -6,6 +6,7 @@
 | baseline regression | `npm.cmd test -- --watchAll=false --runInBand`: 12/12 baseline tests | verified |
 | explicit isolated profiles | `.env.example`, `.env.test.example`, `src/cloudSync/profile.js`, `src/db.js` | Locally verified; packaged profile pending |
 | restricted Electron preload | `public/preload.js`, `public/main.js`, `src/App.js` | Locally build-verified; packaged runtime pending |
+| production packaging | `package.json`, electron-builder | Locally verified; code signing and installer acceptance pending |
 | local schema versioning | `src/db.js` Dexie v1/v2/v3/v4 | Locally verified; historical fixtures pending |
 | stable IDs and relationship preservation | `src/cloudSync/ids.js`, v4 upgrade | In progress; legacy fixture verification pending |
 | structured data inventory | `DATA_SYNC_INVENTORY.md`, `classification.js` | Implemented |
