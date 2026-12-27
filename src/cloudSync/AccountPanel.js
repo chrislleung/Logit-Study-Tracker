@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createSupabaseClient, getSupabaseConfig, loadSession, saveSession, clearSession } from './supabaseClient';
 import { setActiveWorkspace } from './context';
 import { createWorkspaceDescriptor } from './workspace';
@@ -13,13 +13,20 @@ export default function AccountPanel({ database, color = '#61dafb', background =
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const session = loadSession();
+  const [session, setSession] = useState(null);
+  useEffect(() => {
+    let mounted = true;
+    loadSession().then(value => { if (mounted) setSession(value); });
+    return () => { mounted = false; };
+  }, []);
   const configured = Boolean(getSupabaseConfig());
 
-  const finish = (nextSession) => {
+  const finish = async (nextSession) => {
     const userId = nextSession.user?.id || nextSession.user_id;
     if (!userId) throw new Error('Supabase did not return a user identity');
-    saveSession({ ...nextSession, workspaceId: workspaceName(getRuntimeProfile(), userId) });
+    const savedSession = { ...nextSession, workspaceId: workspaceName(getRuntimeProfile(), userId) };
+    await saveSession(savedSession);
+    setSession(savedSession);
     setProfileStorage('activeAccountId', userId, getRuntimeProfile(), null);
     setActiveWorkspace(createWorkspaceDescriptor({ profile: getRuntimeProfile(), accountId: userId }));
     onSessionChange?.(nextSession);
@@ -38,7 +45,7 @@ export default function AccountPanel({ database, color = '#61dafb', background =
         const nextSession = result.session || result;
         if (!nextSession.access_token) throw new Error('Authentication succeeded without a session. Check email confirmation settings.');
         if (!getProfileStorage('activeAccountId', getRuntimeProfile(), null)) await migrateGuestWorkspace(database, getRuntimeProfile(), nextSession.user.id);
-        finish(nextSession);
+        await finish(nextSession);
       }
       setMessage(mode === 'magic' ? 'Check your email for the sign-in link.' : 'Signed in.');
     } catch (error) { setMessage(error.message); } finally { setBusy(false); }
@@ -46,7 +53,8 @@ export default function AccountPanel({ database, color = '#61dafb', background =
 
   const signOut = async () => {
     try { if (session) await createSupabaseClient()?.signOut(session.access_token); } catch { /* local sign-out must work offline */ }
-    clearSession();
+    await clearSession();
+    setSession(null);
     setProfileStorage('activeAccountId', '', getRuntimeProfile(), null);
     onSessionChange?.(null);
     window.location.reload();

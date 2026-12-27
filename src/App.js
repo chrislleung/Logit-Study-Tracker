@@ -10,7 +10,7 @@ import { Pencil } from 'lucide-react';
 import { applyClassOperation, createClass, validateUniqueClassName } from './classOperations';
 import { addRecord, updateRecord, deleteRecord, updateManyRecords } from './cloudSync/persistence';
 import AccountPanel from './cloudSync/AccountPanel';
-import { createSupabaseClient, loadSession } from './cloudSync/supabaseClient';
+import { createSupabaseClient, loadSession, saveSession } from './cloudSync/supabaseClient';
 import { synchronize } from './cloudSync/worker';
 
 const OptimizedImage = React.memo(({ src, size, side, spacing }) => {
@@ -615,16 +615,29 @@ function App() {
   const fetchGrades = async (subId) => { const data = await db.gradeEntries.where('subjectId').equals(subId).toArray(); setGradeEntries(data); };
 
   useEffect(() => {
-    const session = loadSession();
-    const client = createSupabaseClient();
-    if (!session || !client) return undefined;
     let stopped = false;
-    const run = async () => {
-      try { setSyncStatus('syncing'); await synchronize(db, session, client); if (!stopped) setSyncStatus('synced'); }
-      catch { if (!stopped) setSyncStatus('retrying'); }
+    let interval;
+    const start = async () => {
+      let session = await loadSession();
+      const client = createSupabaseClient();
+      if (!session || !client || stopped) return;
+      const expiresSoon = session.expires_at && session.expires_at * 1000 < Date.now() + 60_000;
+      if (expiresSoon && session.refresh_token) {
+        try {
+          const refreshed = await client.refreshSession(session.refresh_token);
+          const nextSession = refreshed.session || refreshed;
+          session = { ...nextSession, workspaceId: session.workspaceId };
+          await saveSession(session);
+        } catch { if (!stopped) setSyncStatus('reauthenticate'); return; }
+      }
+      const run = async () => {
+        try { setSyncStatus('syncing'); await synchronize(db, session, client); if (!stopped) setSyncStatus('synced'); }
+        catch { if (!stopped) setSyncStatus('retrying'); }
+      };
+      await run();
+      interval = setInterval(run, 5000);
     };
-    run();
-    const interval = setInterval(run, 5000);
+    start();
     return () => { stopped = true; clearInterval(interval); };
   }, []);
   const saveTypes = async (id, types) => { await updateRecord(db, 'subjects', id, { assignmentTypes: types }); };

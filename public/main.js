@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
 const path = require('path');
 const { spawn, exec } = require('child_process'); 
 const fs = require('fs');
@@ -11,6 +11,22 @@ if (process.platform === 'win32') {
 
 let mainWindow;
 let pythonProcess = null;
+const AUTH_SESSION_FILE = 'logit-auth-session.bin';
+
+function authSessionPath() { return path.join(app.getPath('userData'), AUTH_SESSION_FILE); }
+function readSecureSession() {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('OS-backed secure storage is unavailable; refusing plaintext session storage');
+  if (!fs.existsSync(authSessionPath())) return null;
+  return JSON.parse(safeStorage.decryptString(fs.readFileSync(authSessionPath())));
+}
+function writeSecureSession(session) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('OS-backed secure storage is unavailable; refusing plaintext session storage');
+  fs.writeFileSync(authSessionPath(), safeStorage.encryptString(JSON.stringify(session)), { mode: 0o600 });
+}
+function clearSecureSession() { if (fs.existsSync(authSessionPath())) fs.rmSync(authSessionPath(), { force: true }); }
+ipcMain.handle('auth-session-load', () => readSecureSession());
+ipcMain.handle('auth-session-save', (_event, session) => writeSecureSession(session));
+ipcMain.handle('auth-session-clear', () => clearSecureSession());
 
 // --- Function to start Python in the background ---
 function startPythonScript() {

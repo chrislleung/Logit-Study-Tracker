@@ -16,7 +16,11 @@ async function request(config, path, options = {}) {
   const body = await response.text();
   let parsed = null;
   try { parsed = body ? JSON.parse(body) : null; } catch { parsed = body; }
-  if (!response.ok) throw new Error(parsed?.msg || parsed?.message || parsed?.error_description || `Supabase request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(parsed?.msg || parsed?.message || parsed?.error_description || `Supabase request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return parsed;
 }
 
@@ -29,6 +33,9 @@ export function createSupabaseClient(config = getSupabaseConfig()) {
     },
     async signIn(email, password) {
       return request(config, `${AUTH_PATH}/token?grant_type=password`, { method: 'POST', body: JSON.stringify({ email, password }) });
+    },
+    async refreshSession(refreshToken) {
+      return request(config, `${AUTH_PATH}/token?grant_type=refresh_token`, { method: 'POST', body: JSON.stringify({ refresh_token: refreshToken }) });
     },
     async sendMagicLink(email) {
       return request(config, `${AUTH_PATH}/otp`, { method: 'POST', body: JSON.stringify({ email, create_user: true }) });
@@ -64,16 +71,29 @@ export function createSupabaseClient(config = getSupabaseConfig()) {
   };
 }
 
-export function saveSession(session) {
-  if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('logit-auth-session', JSON.stringify(session));
+let browserSession = null;
+
+export async function saveSession(session) {
+  if (typeof window !== 'undefined' && window.logitDesktop?.saveAuthSession) {
+    await window.logitDesktop.saveAuthSession(session);
+    return;
+  }
+  // Browser development has no OS credential vault. Keep sessions in memory
+  // only; never silently downgrade to localStorage or sessionStorage.
+  browserSession = session;
 }
 
-export function loadSession() {
-  if (typeof sessionStorage === 'undefined') return null;
-  try { return JSON.parse(sessionStorage.getItem('logit-auth-session') || 'null'); } catch { return null; }
+export async function loadSession() {
+  if (typeof window !== 'undefined' && window.logitDesktop?.loadAuthSession) {
+    try { return await window.logitDesktop.loadAuthSession(); } catch { return null; }
+  }
+  return browserSession;
 }
 
-export function clearSession() {
-  if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('logit-auth-session');
+export async function clearSession() {
+  if (typeof window !== 'undefined' && window.logitDesktop?.clearAuthSession) {
+    await window.logitDesktop.clearAuthSession();
+    return;
+  }
+  browserSession = null;
 }
-

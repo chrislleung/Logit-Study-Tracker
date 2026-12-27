@@ -11,6 +11,8 @@
 
 ## Required before release
 
-The Electron shell now uses `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, and a minimal preload allowlist in `public/preload.js`. OS-backed credential storage with no plaintext fallback and system-browser PKCE with state/redirect validation remain release gates.
+The Electron shell now uses `contextIsolation: true`, `nodeIntegration: false`, `webSecurity: true`, and a minimal preload allowlist in `public/preload.js`. Electron session objects are encrypted with the operating system facility through main-process `safeStorage`; the renderer cannot read the encrypted file or call arbitrary IPC. Expiring sessions are refreshed through Supabase's refresh-token endpoint and the rotated session is re-encrypted. Browser development intentionally keeps sessions in memory only and does not fall back to plaintext storage.
+
+Secure persistence is locally source/build verified, but packaged runtime verification on each supported Windows credential-provider configuration remains required. OAuth PKCE, MFA, encrypted academic workspace data, offline unlock, and remote revocation remain release gates.
 
 The model does not protect data from a privileged OS administrator, malware, or a compromised device. Same-OS-account isolation requires workspace encryption and OS-protected key lifecycle, which remains pending.

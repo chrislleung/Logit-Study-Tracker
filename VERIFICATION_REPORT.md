@@ -10,6 +10,7 @@ Date: 2026-12-27
 * Current: 2 suites, 24 tests passed with `npm.cmd test -- --watchAll=false --runInBand`.
 * Relationship-aware migration coverage verifies numeric legacy foreign keys map to destination parent IDs.
 * Pull-worker coverage verifies unsupported and missing journal records still advance and persist the synchronization cursor.
+* Electron session persistence source verification confirms encrypted main-process `safeStorage`, restricted preload IPC, no renderer token storage, and refresh-session rotation in the startup path.
 * Production React build passed with `npm.cmd run build`.
 * Electron renderer boundary hardened in source: context isolation enabled, Node integration disabled, web security enabled, and video IPC reduced to an allowlist preload.
 * `npm.cmd run electron:build` passed locally with electron-builder 26.18.0 and Electron 39.8.10; Windows unpacked output and NSIS installer were generated under ignored `dist/`.
