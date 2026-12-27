@@ -19,7 +19,8 @@
 | hosted Auth/OAuth/MFA/Storage | documented boundaries only | Awaiting hosted verification / implementation |
 | account lifecycle and offline unlock | no integrated implementation | Not started |
 | bidirectional synchronization | no integrated worker | Not started |
-| shared timers | no integrated implementation | Not started |
+| shared timers | `src/cloudSync/timers.js` | Implemented protocol foundation; cross-device backend/UI integration pending |
+| duplicate detection | `src/cloudSync/duplicates.js`, tests | Locally verified conservative identity-only behavior; migration integration pending |
 | media transfer | no integrated implementation | Not started |
 | account/sync UI | no integrated implementation | Not started |
 | portability/importer | `src/cloudSync/portability.js`, `AccountPanel.js` | In progress; JSON import/merge and JSON/CSV export locally verified; CSV import mapping and hidden profile importer pending |

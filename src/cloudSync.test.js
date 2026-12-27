@@ -1,4 +1,4 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps } from './cloudSync';
 
 class MemoryTable {
   constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
@@ -56,4 +56,18 @@ test('workspace JSON portability round-trips stable identities without exporting
   const parsed = parseWorkspace(serializeWorkspace(data), 'json');
   expect(parsed.entities.sessions[0].stableId).toBe('sessions:4');
   expect(JSON.parse(serializeWorkspace(data)).entities.auth).toBeUndefined();
+});
+
+test('duplicate merging only skips records with reliable identity provenance', () => {
+  const result = mergeByReliableIdentity([{ stableId: 'sessions:1' }, { subject: 'Math', durationSeconds: 60 }], [{ stableId: 'sessions:1' }]);
+  expect(result.decisions.map(decision => decision.action)).toEqual(['skip-duplicate', 'review']);
+  expect(result.result).toHaveLength(1);
+});
+
+test('shared timer finalization is idempotent and overlaps are explicit', () => {
+  const timer = createTimer({ timerId: 't1', deviceId: 'd1', subjectId: 2 });
+  const stopped = transitionTimer(timer, 'stop');
+  const finalized = finalizeTimer(stopped, 'session-1');
+  expect(finalizeTimer(finalized, 'session-2').finalizedSessionId).toBe('session-1');
+  expect(findOverlaps([{ startTime: '2026-01-01T10:00:00Z', endTime: '2026-01-01T11:00:00Z' }, { startTime: '2026-01-01T10:30:00Z', endTime: '2026-01-01T11:30:00Z' }])).toHaveLength(1);
 });

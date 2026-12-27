@@ -12,3 +12,5 @@ export * from './supabaseClient';
 export * from './workspaceMigration';
 export * from './worker';
 export * from './portability';
+export * from './duplicates';
+export * from './timers';

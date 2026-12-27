@@ -19,6 +19,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Account switching/offline unlock | In progress | Account-specific DB naming and guest migration; encrypted offline unlock and full switch lifecycle pending |
 | Bidirectional synchronization worker | In progress | Real REST RPC push, journal pull, retry state, conflict persistence, and 5s worker integrated; bootstrap race handling and full convergence pending |
 | Shared timers | Not started | Protocol and UI pending |
+| Timer/duplicate protocol foundations | Implemented | `src/cloudSync/timers.js`, `duplicates.js`; backend/UI integration pending |
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
 | Sync Center/account UI | In progress | Guest/account panel and status indicator integrated; full Sync Center/conflict UI pending |
 | CSV/JSON portability/importer | In progress | JSON import/merge and JSON/CSV export integrated in account panel; CSV import mapping and hidden Electron profile importer pending |
