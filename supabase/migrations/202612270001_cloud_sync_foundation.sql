@@ -56,7 +56,7 @@ create or replace function public.logit_apply_mutation(
   p_base_version bigint default null,
   p_deleted_at timestamptz default null
 ) returns table(accepted boolean, record_version bigint, journal_revision bigint)
-language plpgsql security invoker set search_path = public
+language plpgsql security definer set search_path = public
 as $$
 declare
   current_version bigint;
@@ -83,4 +83,3 @@ end;
 $$;
 
 grant execute on function public.logit_apply_mutation(uuid,text,text,jsonb,bigint,timestamptz) to authenticated;
-

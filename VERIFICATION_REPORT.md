@@ -9,9 +9,10 @@ Date: 2026-12-27
 * Baseline: 1 suite, 12 tests passed.
 * Current: 2 suites, 16 tests passed with `npm.cmd test -- --watchAll=false --runInBand`.
 * Production React build passed with `npm.cmd run build`.
+* Local Supabase CLI 3.8.0 and Docker stack were available; `supabase db reset` applied the migration successfully.
+* Synthetic local Auth/RLS smoke passed: RPC accepted for account A, account A read one row, account B read zero rows, and account B direct REST insert was denied.
 * No hosted backend, production profile, credentials, or real data was used.
 
 ## Pending evidence
 
-Local Supabase container integration, Auth provider flows, RLS adversarial tests, Electron packaged-profile tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, and hosted staging acceptance are not verified. They must remain release blockers until evidence is recorded.
-
+Provider flows, broader RLS adversarial tests, Electron packaged-profile tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, and hosted staging acceptance are not verified. They remain release blockers until evidence is recorded.

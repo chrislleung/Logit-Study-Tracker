@@ -8,6 +8,7 @@ import { db } from './db';
 import io from 'socket.io-client';
 import { Pencil } from 'lucide-react';
 import { applyClassOperation, createClass, validateUniqueClassName } from './classOperations';
+import { addRecord, updateRecord, deleteRecord, updateManyRecords } from './cloudSync/persistence';
 
 const OptimizedImage = React.memo(({ src, size, side, spacing }) => {
     if (!src) return <div style={{width: `${size}px`}}></div>; 
@@ -516,7 +517,7 @@ function App() {
       const handleBeforeUnload = (event) => {
           if (isStudyingRef.current && startTimeRef.current && selectedSubjectRef.current) {
               const endTime = Date.now(); const duration = Math.floor((endTime - startTimeRef.current) / 1000);
-              db.sessions.add({ startTime: new Date(startTimeRef.current).toISOString(), endTime: new Date(endTime).toISOString(), durationSeconds: duration, subject: selectedSubjectRef.current, subjectId: selectedSubjectIdRef.current, tag: sessionTagRef.current, semesterId: timerSemesterIdRef.current || activeSemesterIdRef.current });
+              addRecord(db, 'sessions', { startTime: new Date(startTimeRef.current).toISOString(), endTime: new Date(endTime).toISOString(), durationSeconds: duration, subject: selectedSubjectRef.current, subjectId: selectedSubjectIdRef.current, tag: sessionTagRef.current, semesterId: timerSemesterIdRef.current || activeSemesterIdRef.current });
           }
       };
       window.addEventListener("beforeunload", handleBeforeUnload); return () => window.removeEventListener("beforeunload", handleBeforeUnload);
@@ -611,31 +612,31 @@ function App() {
 
   const fetchAssessments = async (subId) => { const data = await db.assessments.where('subjectId').equals(subId).toArray(); setAssessments(data); };
   const fetchGrades = async (subId) => { const data = await db.gradeEntries.where('subjectId').equals(subId).toArray(); setGradeEntries(data); };
-  const saveTypes = async (id, types) => { await db.subjects.update(id, { assignmentTypes: types }); };
+  const saveTypes = async (id, types) => { await updateRecord(db, 'subjects', id, { assignmentTypes: types }); };
   const handleAddType = async () => { if (!newTypeName.trim()) return; if (assignmentTypes.includes(newTypeName)) return showAlert("Error", "Type already exists"); const updatedTypes = [...assignmentTypes, newTypeName]; setAssignmentTypes(updatedTypes); setVisibleTypes(prev => ({...prev, [newTypeName]: true})); if (updatedTypes.length === 1) { setNewAssessment(prev => ({...prev, type: newTypeName})); setNewGradeEntry(prev => ({...prev, category: newTypeName})); } setNewTypeName(""); setWeights(prev => ({...prev, [newTypeName]: 0})); await saveTypes(selectedSubjectId, updatedTypes); await saveConfig(selectedSubjectId, {...weights, [newTypeName]: 0}, remainingItems); };
   const toggleTypeVisibility = (type) => { setVisibleTypes(prev => ({...prev, [type]: !prev[type]})); };
   const startRenamingType = (type) => { setRenamingType(type); setTempRenamingName(type); setOpenTypeMenu(null); };
   const cancelRenameType = () => { setRenamingType(null); setTempRenamingName(""); };
-  const submitRenameType = async (oldName) => { if (!tempRenamingName.trim()) return; if (assignmentTypes.includes(tempRenamingName) && tempRenamingName !== oldName) return showAlert("Error", "Type already exists"); const newName = tempRenamingName.trim(); const updatedTypes = assignmentTypes.map(t => t === oldName ? newName : t); setAssignmentTypes(updatedTypes); const newWeights = { ...weights }; if (newWeights[oldName] !== undefined) { newWeights[newName] = newWeights[oldName]; delete newWeights[oldName]; } setWeights(newWeights); const newRemainingItems = { ...remainingItems }; if (newRemainingItems[oldName] !== undefined) { newRemainingItems[newName] = newRemainingItems[oldName]; delete newRemainingItems[oldName]; } setRemainingItems(newRemainingItems); await db.transaction('rw', db.gradeEntries, db.assessments, db.subjects, async () => { await db.gradeEntries.where({ subjectId: selectedSubjectId, category: oldName }).modify({ category: newName }); await db.assessments.where({ subjectId: selectedSubjectId, type: oldName }).modify({ type: newName }); await db.subjects.update(selectedSubjectId, { assignmentTypes: updatedTypes, gradeWeights: newWeights, remainingItems: newRemainingItems }); }); fetchGrades(selectedSubjectId); fetchAssessments(selectedSubjectId); setRenamingType(null); };
+  const submitRenameType = async (oldName) => { if (!tempRenamingName.trim()) return; if (assignmentTypes.includes(tempRenamingName) && tempRenamingName !== oldName) return showAlert("Error", "Type already exists"); const newName = tempRenamingName.trim(); const updatedTypes = assignmentTypes.map(t => t === oldName ? newName : t); setAssignmentTypes(updatedTypes); const newWeights = { ...weights }; if (newWeights[oldName] !== undefined) { newWeights[newName] = newWeights[oldName]; delete newWeights[oldName]; } setWeights(newWeights); const newRemainingItems = { ...remainingItems }; if (newRemainingItems[oldName] !== undefined) { newRemainingItems[newName] = newRemainingItems[oldName]; delete newRemainingItems[oldName]; } setRemainingItems(newRemainingItems); const [grades, assessments] = await Promise.all([db.gradeEntries.where({ subjectId: selectedSubjectId, category: oldName }).toArray(), db.assessments.where({ subjectId: selectedSubjectId, type: oldName }).toArray()]); await updateManyRecords(db, [...grades.map(row => ({ entity: 'gradeEntries', id: row.id, patch: { category: newName } })), ...assessments.map(row => ({ entity: 'assessments', id: row.id, patch: { type: newName } })), { entity: 'subjects', id: selectedSubjectId, patch: { assignmentTypes: updatedTypes, gradeWeights: newWeights, remainingItems: newRemainingItems } }]); fetchGrades(selectedSubjectId); fetchAssessments(selectedSubjectId); setRenamingType(null); };
   const handleDeleteType = async (typeToDelete) => { showConfirm("Delete Category?", `Are you sure you want to delete "${typeToDelete}"?`, async () => { const updatedTypes = assignmentTypes.filter(t => t !== typeToDelete); setAssignmentTypes(updatedTypes); const newWeights = { ...weights }; delete newWeights[typeToDelete]; setWeights(newWeights); const newRemaining = { ...remainingItems }; delete newRemaining[typeToDelete]; setRemainingItems(newRemaining); await saveTypes(selectedSubjectId, updatedTypes); await saveConfig(selectedSubjectId, newWeights, newRemaining); }); };
-  const handleAddGrade = async () => { if (!newGradeEntry.name || !newGradeEntry.score || !newGradeEntry.category) return showAlert("Missing Info", "Please fill all fields."); const scoreVal = parseFloat(newGradeEntry.score); const totalVal = parseFloat(newGradeEntry.totalPoints); const percentage = totalVal > 0 ? ((scoreVal / totalVal) * 100).toFixed(1) : 0; await db.assessments.add({ name: newGradeEntry.name, type: newGradeEntry.category, date: new Date().toISOString().split('T')[0], grade: percentage, subjectId: selectedSubjectId }); fetchAssessments(selectedSubjectId); setNewGradeEntry({ ...newGradeEntry, name: "", score: "" }); };
-  const handleDeleteGrade = async (id) => { await db.gradeEntries.delete(id); fetchGrades(selectedSubjectId); };
-  const saveConfig = async (id, w, r = remainingItems) => { await db.subjects.update(id, { gradeWeights: w, remainingItems: r }); };
+  const handleAddGrade = async () => { if (!newGradeEntry.name || !newGradeEntry.score || !newGradeEntry.category) return showAlert("Missing Info", "Please fill all fields."); const scoreVal = parseFloat(newGradeEntry.score); const totalVal = parseFloat(newGradeEntry.totalPoints); const percentage = totalVal > 0 ? ((scoreVal / totalVal) * 100).toFixed(1) : 0; await addRecord(db, 'assessments', { name: newGradeEntry.name, type: newGradeEntry.category, date: new Date().toISOString().split('T')[0], grade: percentage, subjectId: selectedSubjectId }); fetchAssessments(selectedSubjectId); setNewGradeEntry({ ...newGradeEntry, name: "", score: "" }); };
+  const handleDeleteGrade = async (id) => { await deleteRecord(db, 'gradeEntries', id); fetchGrades(selectedSubjectId); };
+  const saveConfig = async (id, w, r = remainingItems) => { await updateRecord(db, 'subjects', id, { gradeWeights: w, remainingItems: r }); };
   const handleSaveConfig = async (weightsToSave = weights) => { if(!selectedSubjectId) return; await saveConfig(selectedSubjectId, weightsToSave, remainingItems); showAlert("Success", "Configuration Saved!"); };
   const startEditingGradeList = (item, type) => { setEditingGradeId(item.id); setEditingGradeType(type); if (type === 'manual') { setEditGradeData({ name: item.name, score: item.score, totalPoints: item.totalPoints, category: item.category }); } else { setEditGradeData({ name: item.name, score: item.grade, totalPoints: "100", category: item.type }); } };
-  const saveEditedGradeList = async () => { if (editingGradeType === 'manual') { await db.gradeEntries.update(editingGradeId, editGradeData); fetchGrades(selectedSubjectId); } else { const score = parseFloat(editGradeData.score); const total = parseFloat(editGradeData.totalPoints); const percentage = total > 0 ? ((score / total) * 100).toFixed(1) : 0; await db.assessments.update(editingGradeId, { name: editGradeData.name, type: editGradeData.category, grade: percentage }); fetchAssessments(selectedSubjectId); } setEditingGradeId(null); setEditingGradeType(null); };
+  const saveEditedGradeList = async () => { if (editingGradeType === 'manual') { await updateRecord(db, 'gradeEntries', editingGradeId, editGradeData); fetchGrades(selectedSubjectId); } else { const score = parseFloat(editGradeData.score); const total = parseFloat(editGradeData.totalPoints); const percentage = total > 0 ? ((score / total) * 100).toFixed(1) : 0; await updateRecord(db, 'assessments', editingGradeId, { name: editGradeData.name, type: editGradeData.category, grade: percentage }); fetchAssessments(selectedSubjectId); } setEditingGradeId(null); setEditingGradeType(null); };
   const cancelEditGradeList = () => { setEditingGradeId(null); setEditingGradeType(null); };
   const handleDeleteFromEdit = async () => { showConfirm("Delete Assignment?", "Are you sure you want to delete this assignment?", async () => { if (editingGradeType === 'manual') { await handleDeleteGrade(editingGradeId); } else { await handleDeleteAssessment(editingGradeId); } setEditingGradeId(null); setEditingGradeType(null); }); };
-  const handleAddAssessment = async () => { if (!newAssessment.name || !newAssessment.date || !selectedSubjectId || !newAssessment.type) return showAlert("Missing Info", "Please select a Type."); const gradeVal = parseFloat(newAssessment.grade); const formattedGrade = !isNaN(gradeVal) ? gradeVal.toFixed(1) : "0.0"; await db.assessments.add({ ...newAssessment, grade: formattedGrade, subjectId: selectedSubjectId }); setNewAssessment({ name: "", type: assignmentTypes[0] || "", date: "", grade: "" }); fetchAssessments(selectedSubjectId); setShowAddAssessment(false); };
+  const handleAddAssessment = async () => { if (!newAssessment.name || !newAssessment.date || !selectedSubjectId || !newAssessment.type) return showAlert("Missing Info", "Please select a Type."); const gradeVal = parseFloat(newAssessment.grade); const formattedGrade = !isNaN(gradeVal) ? gradeVal.toFixed(1) : "0.0"; await addRecord(db, 'assessments', { ...newAssessment, grade: formattedGrade, subjectId: selectedSubjectId }); setNewAssessment({ name: "", type: assignmentTypes[0] || "", date: "", grade: "" }); fetchAssessments(selectedSubjectId); setShowAddAssessment(false); };
   const startEditingAssessment = (assess) => { setEditingAssessmentId(assess.id); setEditAssessmentData({ name: assess.name, type: assess.type, date: assess.date, grade: assess.grade }); setOpenAssessmentMenu(null); };
-  const saveAssessment = async () => { if (!editingAssessmentId) return; await db.assessments.update(editingAssessmentId, editAssessmentData); setEditingAssessmentId(null); fetchAssessments(selectedSubjectId); };
-  const handleDeleteAssessment = async (id) => { await db.assessments.delete(id); fetchAssessments(selectedSubjectId); };
+  const saveAssessment = async () => { if (!editingAssessmentId) return; await updateRecord(db, 'assessments', editingAssessmentId, editAssessmentData); setEditingAssessmentId(null); fetchAssessments(selectedSubjectId); };
+  const handleDeleteAssessment = async (id) => { await deleteRecord(db, 'assessments', id); fetchAssessments(selectedSubjectId); };
   const handleSubjectChange = (e) => { const newId = Number(e.target.value); const subObj = subjects.find(s => s.id === newId); setSelectedSubject(subObj ? subObj.name : ""); setSelectedSubjectId(subObj ? subObj.id : ""); setSessionTag(""); if (activeSemesterId) selectionsRef.current[activeSemesterId] = subObj ? subObj.id : ""; };
   const handleStart = () => { if (!selectedSubjectId) return showAlert("No Class", "Select a class first!"); timerSemesterIdRef.current = activeSemesterId; setStartTime(Date.now()); setIsStudying(true); setElapsed(0); };
   const handleStop = async () => { 
     setIsStudying(false); 
     const endTime = Date.now(); 
-    await db.sessions.add({ 
+    await addRecord(db, 'sessions', {
         startTime: new Date(startTime).toISOString(), 
         endTime: new Date(endTime).toISOString(), 
         durationSeconds: Math.floor((endTime - startTime) / 1000), 
@@ -655,7 +656,7 @@ function App() {
   
   const handleAddSemester = async () => { 
       if (!newSemesterName.trim()) return; 
-      const id = await db.semesters.add({ name: newSemesterName, archived: false }); 
+      const id = await addRecord(db, 'semesters', { name: newSemesterName, archived: false });
       setNewSemesterName(""); 
       const allSemesters = await db.semesters.toArray(); 
       setSemesters(allSemesters); 
@@ -667,12 +668,12 @@ function App() {
       } 
   };
   
-  const saveSemesterName = async (id, currentArchivedStatus) => { if (!tempSemesterName.trim()) return; await db.semesters.update(id, { name: tempSemesterName }); setSemesters(prev => prev.map(s => s.id === id ? { ...s, name: tempSemesterName } : s)); setEditingSemesterId(null); };
+  const saveSemesterName = async (id, currentArchivedStatus) => { if (!tempSemesterName.trim()) return; await updateRecord(db, 'semesters', id, { name: tempSemesterName }); setSemesters(prev => prev.map(s => s.id === id ? { ...s, name: tempSemesterName } : s)); setEditingSemesterId(null); };
   const startEditingSemester = (sem) => { setEditingSemesterId(sem.id); setTempSemesterName(sem.name); setOpenTabMenu(null); };
-  const handleArchiveSemester = async (id, currentStatus) => { await db.semesters.update(id, { archived: !currentStatus }); fetchSemesters(); if (activeSemesterId === id) setActiveSemesterId(null); };
-  const handleDeleteSemester = async (id) => { showConfirm("Delete Semester?", "Are you sure you want to delete this semester permanently?", async () => { await db.semesters.delete(id); fetchSemesters(); if (activeSemesterId === id) setActiveSemesterId(null); }); };
+  const handleArchiveSemester = async (id, currentStatus) => { await updateRecord(db, 'semesters', id, { archived: !currentStatus }); fetchSemesters(); if (activeSemesterId === id) setActiveSemesterId(null); };
+  const handleDeleteSemester = async (id) => { showConfirm("Delete Semester?", "Are you sure you want to delete this semester permanently?", async () => { await deleteRecord(db, 'semesters', id); fetchSemesters(); if (activeSemesterId === id) setActiveSemesterId(null); }); };
   const handleAddSubject = async () => { try { if (!activeSemesterId) return; await createClass(db, activeSemesterId, newSubjectName); setNewSubjectName(""); fetchSubjects(activeSemesterId); } catch (error) { showAlert("Could Not Add Class", error.message); } };
-  const handleDeleteSubject = async (id) => { await db.subjects.delete(id); fetchSubjects(activeSemesterId); };
+  const handleDeleteSubject = async (id) => { await deleteRecord(db, 'subjects', id); fetchSubjects(activeSemesterId); };
 
   const startEditingSubject = subject => setEditingSubject({ id: subject.id, originalName: subject.name, name: subject.name, semesterId: subject.semesterId });
   const refreshClassData = async () => {
@@ -751,7 +752,7 @@ function App() {
   
   const handleDeleteLog = async (id) => { 
       showConfirm("Delete Log?", "Are you sure you want to delete this session log?", async () => { 
-          await db.sessions.delete(id); 
+          await deleteRecord(db, 'sessions', id);
           fetchSessions(activeSemesterId); 
           if (viewingGlobalCalendar) fetchGlobalSessions();
           setSelectedDay(null); 
@@ -769,7 +770,7 @@ function App() {
       const logSemesterId = logSubjectObj ? logSubjectObj.semesterId : activeSemesterId;
 
       const payload = { subject: logSubjectObj?.name || logFormData.subject, subjectId: logSubjectObj?.id || logFormData.subjectId || undefined, tag: logFormData.tag, startTime: start.toISOString(), endTime: end.toISOString(), durationSeconds: duration, semesterId: logSemesterId };
-      if(logFormData.id) { await db.sessions.update(logFormData.id, payload); } else { await db.sessions.add(payload); } 
+      if(logFormData.id) { await updateRecord(db, 'sessions', logFormData.id, payload); } else { await addRecord(db, 'sessions', payload); }
       setShowLogForm(false); 
       fetchSessions(activeSemesterId); 
       if (viewingGlobalCalendar) fetchGlobalSessions();

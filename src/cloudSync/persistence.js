@@ -1,0 +1,93 @@
+import { createOutboxOperation } from './outbox';
+import { ensureStableId } from './ids';
+import { getActiveWorkspace } from './context';
+import { isCloudEligible } from './classification';
+
+const SYNC_TABLE = 'syncOutbox';
+
+function withMetadata(record, entity, id) {
+  return {
+    ...record,
+    stableId: ensureStableId(record, entity, id),
+    updatedAt: new Date().toISOString(),
+    deletedAt: record.deletedAt || null
+  };
+}
+
+export async function writeMutation(database, entity, operation, options = {}) {
+  if (!database?.[entity]) throw new Error(`Unknown local entity: ${entity}`);
+  const workspace = options.workspace || getActiveWorkspace();
+  const shouldQueue = Boolean(workspace?.accountId) && isCloudEligible(entity);
+  const tables = [database[entity]];
+  if (shouldQueue) tables.push(database[SYNC_TABLE]);
+
+  return database.transaction('rw', ...tables, async () => {
+    const table = database[entity];
+    let recordId = operation.id;
+    let record;
+    let type = operation.type || 'upsert';
+
+    if (type === 'add') {
+      const prepared = withMetadata(operation.payload || {}, entity, operation.id);
+      recordId = await table.add(prepared);
+      record = await table.get(recordId);
+    } else if (type === 'update') {
+      const before = await table.get(operation.id);
+      if (!before) throw new Error(`Cannot update missing ${entity} record ${operation.id}`);
+      const prepared = withMetadata({ ...operation.patch }, entity, operation.id);
+      await table.update(operation.id, prepared);
+      record = await table.get(operation.id);
+    } else if (type === 'delete') {
+      record = await table.get(operation.id);
+      if (!record) return null;
+      await table.delete(operation.id);
+    } else {
+      throw new Error(`Unsupported mutation type: ${type}`);
+    }
+
+    if (shouldQueue) {
+      await database[SYNC_TABLE].add(createOutboxOperation({
+        workspaceId: workspace.workspaceId,
+        entity,
+        recordId: String(recordId),
+        type: type === 'delete' ? 'delete' : 'upsert',
+        payload: type === 'delete' ? { ...record, deletedAt: new Date().toISOString() } : record,
+        baseVersion: operation.baseVersion || null
+      }));
+    }
+    return recordId;
+  });
+}
+
+export const addRecord = (database, entity, payload, options) => writeMutation(database, entity, { type: 'add', payload }, options);
+export const updateRecord = (database, entity, id, patch, options) => writeMutation(database, entity, { type: 'update', id, patch }, options);
+export const deleteRecord = (database, entity, id, options) => writeMutation(database, entity, { type: 'delete', id }, options);
+
+export async function updateManyRecords(database, changes, options = {}) {
+  const workspace = options.workspace || getActiveWorkspace();
+  const shouldQueue = Boolean(workspace?.accountId);
+  const entities = [...new Set(changes.map(change => change.entity))];
+  const tables = entities.map(entity => database[entity]);
+  if (shouldQueue) tables.push(database[SYNC_TABLE]);
+  return database.transaction('rw', ...tables, async () => {
+    const results = [];
+    for (const change of changes) {
+      const table = database[change.entity];
+      const before = await table.get(change.id);
+      if (!before) continue;
+      await table.update(change.id, withMetadata(change.patch, change.entity, change.id));
+      const after = await table.get(change.id);
+      results.push(after);
+      if (shouldQueue && isCloudEligible(change.entity)) {
+        await database[SYNC_TABLE].add(createOutboxOperation({
+          workspaceId: workspace.workspaceId,
+          entity: change.entity,
+          recordId: String(change.id),
+          payload: after,
+          baseVersion: change.baseVersion || null
+        }));
+      }
+    }
+    return results;
+  });
+}

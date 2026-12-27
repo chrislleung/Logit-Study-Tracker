@@ -6,4 +6,5 @@ export * from './profile';
 export * from './retry';
 export * from './syncEngine';
 export * from './workspace';
-
+export * from './context';
+export * from './persistence';

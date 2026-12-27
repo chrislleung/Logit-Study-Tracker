@@ -1,8 +1,12 @@
 // src/db.js
 import Dexie from 'dexie';
 import { findLegacySessionSubjectId } from './classOperations';
+import { ensureStableId } from './cloudSync/ids';
+import { getRuntimeProfile } from './cloudSync/profile';
 
-export const db = new Dexie('StudyTrackerDB');
+// Profile names are part of the database name so development and test builds
+// cannot open the ordinary guest database by accident.
+export const db = new Dexie(`StudyTrackerDB-${getRuntimeProfile()}`);
 
 db.version(1).stores({
   semesters: '++id, archived', // Primary key 'id' (auto-incremented)
@@ -43,4 +47,24 @@ db.version(3).stores({
   syncCheckpoints: 'workspaceId, cursor, updatedAt',
   syncConflicts: '++id, workspaceId, entity, recordId, status, createdAt',
   workspaceMeta: 'workspaceId, accountId, profile, updatedAt'
+});
+
+db.version(4).stores({
+  semesters: '++id, archived, stableId, updatedAt, deletedAt',
+  subjects: '++id, semesterId, stableId, updatedAt, deletedAt',
+  sessions: '++id, semesterId, subject, subjectId, stableId, updatedAt, deletedAt',
+  assessments: '++id, subjectId, type, stableId, updatedAt, deletedAt',
+  gradeEntries: '++id, subjectId, category, stableId, updatedAt, deletedAt',
+  syncOutbox: 'operationId, workspaceId, status, nextAttemptAt, entity, recordId, createdAt',
+  syncCheckpoints: 'workspaceId, cursor, updatedAt',
+  syncConflicts: '++id, workspaceId, entity, recordId, status, createdAt',
+  workspaceMeta: 'workspaceId, accountId, profile, updatedAt'
+}).upgrade(async transaction => {
+  for (const entity of ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries']) {
+    await transaction.table(entity).toCollection().modify(record => {
+      record.stableId = ensureStableId(record, entity, record.id);
+      record.updatedAt = record.updatedAt || new Date(0).toISOString();
+      if (record.deletedAt === undefined) record.deletedAt = null;
+    });
+  }
 });

@@ -1,4 +1,4 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace } from './cloudSync';
 
 test('classifies existing records and never treats auth as cloud data', () => {
   expect(getEntityClassification('sessions').dataClass).toBe('cloud-structured');
@@ -25,3 +25,8 @@ test('same-field conflicts are reported while independent fields remain mergeabl
   expect(shouldApplyRemote(2, 3)).toBe(true);
 });
 
+test('active workspace context is explicit and account-scoped', () => {
+  const workspace = createWorkspaceDescriptor({ profile: 'integration-test', accountId: 'user-a' });
+  setActiveWorkspace(workspace);
+  expect(getActiveWorkspace()).toMatchObject({ accountId: 'user-a', workspaceId: workspace.workspaceId });
+});
