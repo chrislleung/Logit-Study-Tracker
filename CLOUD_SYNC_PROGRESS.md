@@ -20,7 +20,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Shared timers | Not started | Protocol and UI pending |
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
 | Sync Center/account UI | In progress | Guest/account panel and status indicator integrated; full Sync Center/conflict UI pending |
-| CSV/JSON portability/importer | Not started | UI and historical profile importer pending |
+| CSV/JSON portability/importer | In progress | JSON import/merge and JSON/CSV export integrated in account panel; CSV import mapping and hidden Electron profile importer pending |
 | Comprehensive E2E/fault/security tests | In progress | Unit/build and local RLS smoke are green; remaining boundary tests pending |
 | Hosted staging/production setup | Awaiting hosted verification | No hosted project or credentials authorized/used |
 

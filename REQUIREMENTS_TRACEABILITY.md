@@ -20,5 +20,5 @@
 | shared timers | no integrated implementation | Not started |
 | media transfer | no integrated implementation | Not started |
 | account/sync UI | no integrated implementation | Not started |
-| portability/importer | no integrated implementation | Not started |
+| portability/importer | `src/cloudSync/portability.js`, `AccountPanel.js` | In progress; JSON import/merge and JSON/CSV export locally verified; CSV import mapping and hidden profile importer pending |
 | full E2E/fault/security verification | unit/build/local RLS only | In progress |

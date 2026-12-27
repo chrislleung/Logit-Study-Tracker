@@ -11,3 +11,4 @@ export * from './persistence';
 export * from './supabaseClient';
 export * from './workspaceMigration';
 export * from './worker';
+export * from './portability';

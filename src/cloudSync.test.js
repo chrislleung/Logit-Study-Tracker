@@ -1,4 +1,4 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace } from './cloudSync';
 
 class MemoryTable {
   constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
@@ -49,4 +49,11 @@ test('account writes use the stable record identity in the durable outbox', asyn
   expect(database.syncOutbox.rows).toHaveLength(1);
   expect(database.syncOutbox.rows[0].recordId).toBe(row.stableId);
   setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test' }));
+});
+
+test('workspace JSON portability round-trips stable identities without exporting security data', () => {
+  const data = { format: 'logit-workspace', version: 1, entities: { sessions: [{ id: 4, stableId: 'sessions:4', durationSeconds: 60 }], auth: [{ token: 'must-not-export' }] } };
+  const parsed = parseWorkspace(serializeWorkspace(data), 'json');
+  expect(parsed.entities.sessions[0].stableId).toBe('sessions:4');
+  expect(JSON.parse(serializeWorkspace(data)).entities.auth).toBeUndefined();
 });

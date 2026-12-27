@@ -4,6 +4,7 @@ import { setActiveWorkspace } from './context';
 import { createWorkspaceDescriptor } from './workspace';
 import { getProfileStorage, setProfileStorage, getRuntimeProfile, workspaceName } from './profile';
 import { migrateGuestWorkspace } from './workspaceMigration';
+import { exportWorkspace, serializeWorkspace, parseWorkspace, mergeWorkspace } from './portability';
 
 export default function AccountPanel({ database, color = '#61dafb', background = '#282c34', text = '#fff', onSessionChange }) {
   const [open, setOpen] = useState(false);
@@ -51,6 +52,19 @@ export default function AccountPanel({ database, color = '#61dafb', background =
     window.location.reload();
   };
 
+  const downloadExport = async format => {
+    const data = await exportWorkspace(database);
+    const blob = new Blob([serializeWorkspace(data, format)], { type: format === 'csv' ? 'text/csv' : 'application/json' });
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `logit-workspace-${new Date().toISOString().slice(0, 10)}.${format}`; link.click(); URL.revokeObjectURL(link.href);
+  };
+
+  const importExport = async event => {
+    const file = event.target.files?.[0]; if (!file) return;
+    try { const data = parseWorkspace(await file.text(), 'json'); const result = await mergeWorkspace(database, data); setMessage(`Imported ${result.inserted} records; skipped ${result.skippedDuplicates} duplicates.`); }
+    catch (error) { setMessage(`Import failed: ${error.message}`); }
+    event.target.value = '';
+  };
+
   return <div style={{ position: 'relative' }}>
     <button onClick={() => setOpen(!open)} style={{ background: session ? color : 'rgba(255,255,255,0.05)', color: session ? '#000' : text, border: 'none', borderRadius: '18px', padding: '7px 12px', cursor: 'pointer', fontWeight: 'bold' }}>
       {session ? `Account: ${session.user?.email || 'signed in'}` : 'Guest'}
@@ -69,6 +83,11 @@ export default function AccountPanel({ database, color = '#61dafb', background =
           <button disabled={busy} type="submit">{busy ? 'Working…' : mode === 'sign-up' ? 'Create account' : mode === 'magic' ? 'Send email link' : 'Sign in'}</button>
         </form>
         <p style={{ fontSize: '0.8rem', opacity: 0.8 }}>Connecting an account uploads eligible structured study data after local migration.</p>
+        <div style={{ borderTop: `1px solid ${text}`, paddingTop: '8px', marginTop: '8px' }}>
+          <strong>Data portability</strong>
+          <div style={{ display: 'flex', gap: '5px', marginTop: '6px' }}><button onClick={() => downloadExport('json')}>Export JSON</button><button onClick={() => downloadExport('csv')}>Export CSV</button></div>
+          <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}>Import JSON <input type="file" accept="application/json,.json" onChange={importExport} /></label>
+        </div>
       </>}
       {message && <p role="status" style={{ color: color, fontSize: '0.8rem' }}>{message}</p>}
     </div>}
