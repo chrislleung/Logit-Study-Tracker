@@ -17,7 +17,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Atomic local outbox writes | In progress | `src/cloudSync/persistence.js`, `classOperations.js`, and core App CRUD are routed; import/export and legacy external mutation paths still need audit |
 | Supabase schema/RLS/RPC | Locally verified | CLI 3.8.0 + Docker; migration reset; synthetic two-user RPC/RLS check passed |
 | Device/account lifecycle foundations | Implemented | Forward migration `202612270003_lifecycle_and_cleanup.sql`; UI and scheduled hosted cleanup pending |
-| Authentication/session persistence | In progress | Electron main-process `safeStorage` persistence, restricted preload methods, memory-only browser development, and refresh-token rotation are integrated and build-verified; PKCE, MFA, provider verification, and packaged runtime verification pending |
+| Authentication/session persistence | In progress | Real Electron child-process smoke test verifies encrypted persistence, restart recovery, corruption rejection, and atomic replacement; PKCE, MFA, provider verification, and packaged UI verification pending |
 | Account switching/offline unlock | In progress | Account-specific DB naming and guest migration; encrypted offline unlock and full switch lifecycle pending |
 | Bidirectional synchronization worker | In progress | Real REST RPC push, paginated journal pull, retry state, conflict persistence, durable cursor advancement, and 5s worker integrated; bootstrap race handling and full convergence pending |
 | Shared timers | Not started | Protocol and UI pending |

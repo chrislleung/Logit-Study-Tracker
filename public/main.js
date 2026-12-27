@@ -21,7 +21,13 @@ function readSecureSession() {
 }
 function writeSecureSession(session) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('OS-backed secure storage is unavailable; refusing plaintext session storage');
-  fs.writeFileSync(authSessionPath(), safeStorage.encryptString(JSON.stringify(session)), { mode: 0o600 });
+  if (!session || typeof session !== 'object' || typeof session.access_token !== 'string' || !session.user?.id) {
+    throw new Error('Malformed authentication session refused');
+  }
+  const target = authSessionPath();
+  const temporary = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, safeStorage.encryptString(JSON.stringify(session)), { mode: 0o600 });
+  fs.renameSync(temporary, target);
 }
 function clearSecureSession() { if (fs.existsSync(authSessionPath())) fs.rmSync(authSessionPath(), { force: true }); }
 ipcMain.handle('auth-session-load', () => readSecureSession());

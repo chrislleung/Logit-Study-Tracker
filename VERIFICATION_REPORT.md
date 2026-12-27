@@ -11,6 +11,7 @@ Date: 2026-12-27
 * Relationship-aware migration coverage verifies numeric legacy foreign keys map to destination parent IDs.
 * Pull-worker coverage verifies unsupported and missing journal records still advance and persist the synchronization cursor.
 * Electron session persistence source verification confirms encrypted main-process `safeStorage`, restricted preload IPC, no renderer token storage, and refresh-session rotation in the startup path.
+* `npm.cmd run test:electron-security` passed using real Electron child processes and an isolated temporary profile: encrypted bytes on disk, restart recovery, corrupted payload rejection, and atomic replacement. It used synthetic credentials and did not contact Supabase.
 * Production React build passed with `npm.cmd run build`.
 * Electron renderer boundary hardened in source: context isolation enabled, Node integration disabled, web security enabled, and video IPC reduced to an allowlist preload.
 * `npm.cmd run electron:build` passed locally with electron-builder 26.18.0 and Electron 39.8.10; Windows unpacked output and NSIS installer were generated under ignored `dist/`.
@@ -21,4 +22,4 @@ Date: 2026-12-27
 
 ## Pending evidence
 
-The account panel, local email/password flow, guest migration, and REST sync worker are integrated but have not yet been verified through two independently running Electron renderers. Session storage is currently renderer session storage, not OS-backed secure persistence. Provider flows, broader RLS adversarial tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.
+The account panel, local email/password flow, guest migration, and REST sync worker are integrated but have not yet been verified through two independently running Electron renderers. Provider flows, broader RLS adversarial tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.

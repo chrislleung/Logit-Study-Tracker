@@ -18,7 +18,7 @@
 | server revision journal/RPC | same migration; local RPC smoke | Locally verified |
 | device authorization/revocation | `202612270003_lifecycle_and_cleanup.sql` | Implemented; local adversarial and UI tests pending |
 | deletion recovery/tombstones | migrations 001/003 | Implemented foundation; client recovery UI and scheduled hosted cleanup pending |
-| session security | `public/main.js`, `public/preload.js`, `src/cloudSync/supabaseClient.js`, `App.js` | Locally integrated and build-verified for encrypted Electron persistence and refresh rotation; packaged runtime, OAuth, MFA, and hosted verification pending |
+| session security | `public/main.js`, `public/preload.js`, `src/cloudSync/supabaseClient.js`, `App.js`, `scripts/electron-secure-session-smoke.js` | Real Electron process smoke verified encrypted persistence, restart recovery, corruption rejection, and atomic replacement; OAuth, MFA, and full packaged UI verification pending |
 | hosted Auth/OAuth/MFA/Storage | documented boundaries only | Awaiting hosted verification / implementation |
 | account lifecycle and offline unlock | no integrated implementation | Not started |
 | bidirectional synchronization | `src/cloudSync/worker.js`, `supabaseClient.js`, durable checkpoints/outbox | In progress; paginated cursor behavior locally tested, two-renderer convergence and bootstrap race verification pending |
