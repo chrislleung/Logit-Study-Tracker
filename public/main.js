@@ -3,6 +3,11 @@ const path = require('path');
 const { spawn, exec } = require('child_process'); 
 const fs = require('fs');
 const isDev = !app.isPackaged;
+// Test-only built-renderer mode. Both markers are required so normal launches
+// retain their existing development and packaged behavior.
+const isBuiltRendererTest = isDev
+  && process.env.LOGIT_ELECTRON_TEST_BUILD === '1'
+  && process.argv.includes('--logit-test-build');
 
 // Force Windows to use your icon in the Taskbar
 if (process.platform === 'win32') {
@@ -36,6 +41,8 @@ ipcMain.handle('auth-session-clear', () => clearSecureSession());
 
 // --- Function to start Python in the background ---
 function startPythonScript() {
+  if (isBuiltRendererTest) return;
+
   if (isDev) {
     // DEV MODE
     const scriptPath = path.join(__dirname, '..', 'src', 'distraction_detector.py');
@@ -89,19 +96,28 @@ function createWindow() {
   });
   
   mainWindow.setMenu(null);
-  
-  if (isDev) {
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[logit] renderer process gone', details);
+  });
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error('[logit] renderer failed to load', { errorCode, errorDescription, validatedURL });
+  });
+
+  if (isDev && !isBuiltRendererTest) {
     mainWindow.loadURL('http://localhost:3000');
     mainWindow.webContents.openDevTools(); 
   } else {
-    mainWindow.loadURL(`file://${path.join(__dirname, 'index.html')}`);
+    const rendererPath = isBuiltRendererTest
+      ? path.join(__dirname, '..', 'build', 'index.html')
+      : path.join(__dirname, 'index.html');
+    mainWindow.loadFile(rendererPath);
   }
 }
 
 app.whenReady().then(() => {
   startPythonScript(); 
   createWindow();
-});
+}).catch((error) => console.error('[logit] app startup failed', error));
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

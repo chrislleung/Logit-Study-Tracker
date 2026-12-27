@@ -12,6 +12,8 @@ Date: 2026-12-27
 * Pull-worker coverage verifies unsupported and missing journal records still advance and persist the synchronization cursor.
 * Electron session persistence source verification confirms encrypted main-process `safeStorage`, restricted preload IPC, no renderer token storage, and refresh-session rotation in the startup path.
 * `npm.cmd run test:electron-security` passed using real Electron child processes and an isolated temporary profile: encrypted bytes on disk, restart recovery, corrupted payload rejection, and atomic replacement. It used synthetic credentials and did not contact Supabase.
+* `npm.cmd run test:electron-playwright` passed after a production React build. Playwright `_electron.launch` opened the actual Electron main process, loaded `build/index.html`, and observed the renderer title/body.
+* `npm.cmd run test:electron-two-instance` passed with two real Electron instances and separate temporary user-data profiles; a renderer marker written in instance A was absent from instance B.
 * Production React build passed with `npm.cmd run build`.
 * Electron renderer boundary hardened in source: context isolation enabled, Node integration disabled, web security enabled, and video IPC reduced to an allowlist preload.
 * `npm.cmd run electron:build` passed locally with electron-builder 26.18.0 and Electron 39.8.10; Windows unpacked output and NSIS installer were generated under ignored `dist/`.
@@ -22,4 +24,4 @@ Date: 2026-12-27
 
 ## Pending evidence
 
-The account panel, local email/password flow, guest migration, and REST sync worker are integrated but have not yet been verified through two independently running Electron renderers. A two-instance CDP launch was attempted and blocked by the current packaged/source runtime setup before renderer evidence could be collected; this is recorded in `CLOUD_SYNC_DEFECTS.md`. Provider flows, broader RLS adversarial tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.
+The two-instance test currently proves renderer startup and profile isolation, not authenticated data convergence. Provider flows, broader RLS adversarial tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.
