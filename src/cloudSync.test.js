@@ -1,4 +1,13 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord } from './cloudSync';
+
+class MemoryTable {
+  constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
+  async add(row) { const value = { ...row }; if (value[this.key] == null && this.key === 'id') value.id = this.nextId++; this.rows.push(value); return value[this.key]; }
+  async get(id) { return this.rows.find(row => row[this.key] === id); }
+  async update(id, patch) { const row = await this.get(id); if (row) Object.assign(row, patch); }
+  async delete(id) { this.rows = this.rows.filter(row => row[this.key] !== id); }
+  where(index) { return { equals: value => ({ first: async () => this.rows.find(row => row[index] === value) }) }; }
+}
 
 test('classifies existing records and never treats auth as cloud data', () => {
   expect(getEntityClassification('sessions').dataClass).toBe('cloud-structured');
@@ -29,4 +38,15 @@ test('active workspace context is explicit and account-scoped', () => {
   const workspace = createWorkspaceDescriptor({ profile: 'integration-test', accountId: 'user-a' });
   setActiveWorkspace(workspace);
   expect(getActiveWorkspace()).toMatchObject({ accountId: 'user-a', workspaceId: workspace.workspaceId });
+});
+
+test('account writes use the stable record identity in the durable outbox', async () => {
+  const database = { sessions: new MemoryTable(), syncOutbox: new MemoryTable('operationId'), transaction: async (_mode, ...args) => args.at(-1)() };
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test', accountId: 'user-a' }));
+  const id = await addRecord(database, 'sessions', { durationSeconds: 120, subject: 'Physics' });
+  const row = await database.sessions.get(id);
+  expect(row.stableId).toBeTruthy();
+  expect(database.syncOutbox.rows).toHaveLength(1);
+  expect(database.syncOutbox.rows[0].recordId).toBe(row.stableId);
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test' }));
 });

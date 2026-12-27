@@ -49,7 +49,7 @@ export async function writeMutation(database, entity, operation, options = {}) {
       await database[SYNC_TABLE].add(createOutboxOperation({
         workspaceId: workspace.workspaceId,
         entity,
-        recordId: String(recordId),
+        recordId: String(record?.stableId || recordId),
         type: type === 'delete' ? 'delete' : 'upsert',
         payload: type === 'delete' ? { ...record, deletedAt: new Date().toISOString() } : record,
         baseVersion: operation.baseVersion || null
@@ -82,7 +82,7 @@ export async function updateManyRecords(database, changes, options = {}) {
         await database[SYNC_TABLE].add(createOutboxOperation({
           workspaceId: workspace.workspaceId,
           entity: change.entity,
-          recordId: String(change.id),
+          recordId: String(after.stableId || change.id),
           payload: after,
           baseVersion: change.baseVersion || null
         }));

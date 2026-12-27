@@ -9,6 +9,9 @@ import io from 'socket.io-client';
 import { Pencil } from 'lucide-react';
 import { applyClassOperation, createClass, validateUniqueClassName } from './classOperations';
 import { addRecord, updateRecord, deleteRecord, updateManyRecords } from './cloudSync/persistence';
+import AccountPanel from './cloudSync/AccountPanel';
+import { createSupabaseClient, loadSession } from './cloudSync/supabaseClient';
+import { synchronize } from './cloudSync/worker';
 
 const OptimizedImage = React.memo(({ src, size, side, spacing }) => {
     if (!src) return <div style={{width: `${size}px`}}></div>; 
@@ -52,6 +55,7 @@ function App() {
   const [gifSize, setGifSize] = useState(localStorage.getItem('studyTrackerGifSize') || 100);
   const [gifSpacing, setGifSpacing] = useState(localStorage.getItem('studyTrackerGifSpacing') || 20);
   const [showSettings, setShowSettings] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('offline');
 
   // --- AI Config & Custom Video State ---
   const [aiEnabled, setAiEnabled] = useState(localStorage.getItem('studyTrackerAiEnabled') === 'true');
@@ -599,8 +603,8 @@ function App() {
   }, [isStudying, startTime]);
 
   useEffect(() => {
-    const closeMenu = () => { setOpenTabMenu(null); setOpenAssessmentMenu(null); setOpenTypeMenu(null); setShowSettings(false); };
-    document.addEventListener('click', closeMenu); return () => document.removeEventListener('click', closeMenu);
+      const closeMenu = () => { setOpenTabMenu(null); setOpenAssessmentMenu(null); setOpenTypeMenu(null); setShowSettings(false); };
+      document.addEventListener('click', closeMenu); return () => document.removeEventListener('click', closeMenu);
   }, []);
   
   const fetchSemesters = async () => { const data = await db.semesters.toArray(); setSemesters(data); const actives = data.filter(s => !s.archived); if (actives.length > 0 && !activeSemesterId) { setActiveSemesterId(actives[0].id); setPrevSemesterId(actives[0].id); } };
@@ -612,6 +616,20 @@ function App() {
 
   const fetchAssessments = async (subId) => { const data = await db.assessments.where('subjectId').equals(subId).toArray(); setAssessments(data); };
   const fetchGrades = async (subId) => { const data = await db.gradeEntries.where('subjectId').equals(subId).toArray(); setGradeEntries(data); };
+
+  useEffect(() => {
+    const session = loadSession();
+    const client = createSupabaseClient();
+    if (!session || !client) return undefined;
+    let stopped = false;
+    const run = async () => {
+      try { setSyncStatus('syncing'); await synchronize(db, session, client); if (!stopped) setSyncStatus('synced'); }
+      catch { if (!stopped) setSyncStatus('retrying'); }
+    };
+    run();
+    const interval = setInterval(run, 5000);
+    return () => { stopped = true; clearInterval(interval); };
+  }, []);
   const saveTypes = async (id, types) => { await updateRecord(db, 'subjects', id, { assignmentTypes: types }); };
   const handleAddType = async () => { if (!newTypeName.trim()) return; if (assignmentTypes.includes(newTypeName)) return showAlert("Error", "Type already exists"); const updatedTypes = [...assignmentTypes, newTypeName]; setAssignmentTypes(updatedTypes); setVisibleTypes(prev => ({...prev, [newTypeName]: true})); if (updatedTypes.length === 1) { setNewAssessment(prev => ({...prev, type: newTypeName})); setNewGradeEntry(prev => ({...prev, category: newTypeName})); } setNewTypeName(""); setWeights(prev => ({...prev, [newTypeName]: 0})); await saveTypes(selectedSubjectId, updatedTypes); await saveConfig(selectedSubjectId, {...weights, [newTypeName]: 0}, remainingItems); };
   const toggleTypeVisibility = (type) => { setVisibleTypes(prev => ({...prev, [type]: !prev[type]})); };
@@ -816,6 +834,8 @@ function App() {
 
           {/* Subject Filter */}
             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px'}}>
+                <span title="Synchronization status" style={{ fontSize: '0.75rem', opacity: 0.75, color: syncStatus === 'synced' ? '#4caf50' : accentColor }}>{syncStatus}</span>
+                <AccountPanel database={db} color={accentColor} background={backgroundColor} text={textColor} />
                 <button 
                     className="btn-small" 
                     onClick={() => setShowCalendarStats(!showCalendarStats)} 

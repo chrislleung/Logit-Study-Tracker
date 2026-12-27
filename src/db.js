@@ -3,10 +3,12 @@ import Dexie from 'dexie';
 import { findLegacySessionSubjectId } from './classOperations';
 import { ensureStableId } from './cloudSync/ids';
 import { getRuntimeProfile } from './cloudSync/profile';
+import { getProfileStorage, workspaceName } from './cloudSync/profile';
 
 // Profile names are part of the database name so development and test builds
 // cannot open the ordinary guest database by accident.
-export const db = new Dexie(`StudyTrackerDB-${getRuntimeProfile()}`);
+const activeAccountId = getProfileStorage('activeAccountId');
+export const db = new Dexie(`StudyTrackerDB-${workspaceName(getRuntimeProfile(), activeAccountId)}`);
 
 db.version(1).stores({
   semesters: '++id, archived', // Primary key 'id' (auto-incremented)

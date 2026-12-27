@@ -14,12 +14,12 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Stable IDs and schema migration | Locally verified | Dexie v4 migration; tests cover deterministic fallback, historical fixture coverage pending |
 | Atomic local outbox writes | In progress | `src/cloudSync/persistence.js`; core App CRUD routed; class operations and import/export still need routing |
 | Supabase schema/RLS/RPC | Locally verified | CLI 3.8.0 + Docker; migration reset; synthetic two-user RPC/RLS check passed |
-| Authentication/session persistence | Not started | Supabase Auth adapter, Electron PKCE, secure credential storage, MFA pending |
-| Account switching/offline unlock | Not started | Workspace lifecycle and encryption/key protection pending |
-| Bidirectional synchronization worker | Not started | Push/pull, cursor catch-up, Realtime hints, conflict persistence pending |
+| Authentication/session persistence | In progress | Local email/password, email-link request, session UI; secure Electron persistence, refresh rotation, PKCE, MFA pending |
+| Account switching/offline unlock | In progress | Account-specific DB naming and guest migration; encrypted offline unlock and full switch lifecycle pending |
+| Bidirectional synchronization worker | In progress | Real REST RPC push, journal pull, retry state and 5s worker integrated; bootstrap race handling and full convergence pending |
 | Shared timers | Not started | Protocol and UI pending |
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
-| Sync Center/account UI | Not started | UI pending |
+| Sync Center/account UI | In progress | Guest/account panel and status indicator integrated; full Sync Center/conflict UI pending |
 | CSV/JSON portability/importer | Not started | UI and historical profile importer pending |
 | Comprehensive E2E/fault/security tests | In progress | Unit/build and local RLS smoke are green; remaining boundary tests pending |
 | Hosted staging/production setup | Awaiting hosted verification | No hosted project or credentials authorized/used |
@@ -32,8 +32,8 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 * Production React build: passed.
 * Local Supabase CLI: 3.8.0; Docker stack started; migration reset passed.
 * Synthetic local backend smoke: authenticated RPC accepted, owner read returned one row, second-account read returned zero rows, direct REST insert was denied.
+* Vertical slice code path: AccountPanel → local account DB selection/migration → durable outbox → authenticated RPC → journal pull is integrated, but actual two-renderer Electron workflow remains pending.
 
 ## Release blockers
 
 Authentication security, actual account workspace switching, migration rehearsal, bidirectional sync convergence, shared timers, media, Electron hardening, hosted staging, and real-data acceptance remain release-blocking. No production-ready claim is made.
-
