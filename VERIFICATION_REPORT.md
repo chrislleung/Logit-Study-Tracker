@@ -22,4 +22,4 @@ Date: 2026-12-27
 
 ## Pending evidence
 
-The account panel, local email/password flow, guest migration, and REST sync worker are integrated but have not yet been verified through two independently running Electron renderers. Provider flows, broader RLS adversarial tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.
+The account panel, local email/password flow, guest migration, and REST sync worker are integrated but have not yet been verified through two independently running Electron renderers. A two-instance CDP launch was attempted and blocked by the current packaged/source runtime setup before renderer evidence could be collected; this is recorded in `CLOUD_SYNC_DEFECTS.md`. Provider flows, broader RLS adversarial tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.
