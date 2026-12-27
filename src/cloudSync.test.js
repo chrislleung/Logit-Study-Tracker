@@ -98,6 +98,12 @@ test('remote payload relationships resolve by stable identity instead of collidi
   })).resolves.toMatchObject({ stableId: 'subject-device-a', semesterId: 8 });
 });
 
+test('remote payloads without stable relationship metadata are rejected safely', async () => {
+  const database = { semesters: new MemoryTable(), subjects: new MemoryTable() };
+  await expect(resolveStableRelationships(database, 'subjects', { stableId: 'subject-legacy', semesterId: 1 }))
+    .rejects.toThrow('Missing stable semesters relationship');
+});
+
 test('pull advances past missing or unsupported journal rows and persists the final cursor', async () => {
   const database = {
     semesters: new MemoryTable(), subjects: new MemoryTable(), sessions: new MemoryTable(),

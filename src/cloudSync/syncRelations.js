@@ -23,7 +23,10 @@ export async function resolveStableRelationships(database, entity, payload) {
   delete resolved.id;
   for (const relation of RELATIONS[entity] || []) {
     const stableId = resolved[relation.stableField];
-    if (!stableId) continue;
+    if (!stableId) {
+      if (resolved[relation.field] != null) throw new Error(`Missing stable ${relation.parent} relationship for ${entity}`);
+      continue;
+    }
     const parent = await database[relation.parent].where('stableId').equals(stableId).first();
     if (!parent) throw new Error(`Missing ${relation.parent} relationship ${stableId} for ${entity}`);
     resolved[relation.field] = parent.id;
