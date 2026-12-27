@@ -8,7 +8,7 @@
 | restricted Electron preload | `public/preload.js`, `public/main.js`, `src/App.js` | Locally build-verified; packaged runtime pending |
 | production packaging | `package.json`, electron-builder | Locally verified; code signing and installer acceptance pending |
 | local schema versioning | `src/db.js` Dexie v1/v2/v3/v4 | Locally verified; historical fixtures pending |
-| stable IDs and relationship preservation | `src/cloudSync/ids.js`, v4 upgrade | In progress; legacy fixture verification pending |
+| stable IDs and relationship preservation | `src/cloudSync/ids.js`, v4 upgrade, `workspaceMigration.js`, migration tests | Locally verified for remapping primitive; historical fixture and crash-recovery verification pending |
 | structured data inventory | `DATA_SYNC_INVENTORY.md`, `classification.js` | Implemented |
 | durable sync metadata | Dexie `syncOutbox`, `syncCheckpoints`, `syncConflicts`, `workspaceMeta` | Implemented |
 | atomic app mutation tracking | `src/cloudSync/persistence.js`, `src/classOperations.js`, routed `src/App.js` CRUD | Locally verified for core CRUD and class creation; import/legacy paths pending |
@@ -20,7 +20,7 @@
 | deletion recovery/tombstones | migrations 001/003 | Implemented foundation; client recovery UI and scheduled hosted cleanup pending |
 | hosted Auth/OAuth/MFA/Storage | documented boundaries only | Awaiting hosted verification / implementation |
 | account lifecycle and offline unlock | no integrated implementation | Not started |
-| bidirectional synchronization | no integrated worker | Not started |
+| bidirectional synchronization | `src/cloudSync/worker.js`, `supabaseClient.js`, durable checkpoints/outbox | In progress; paginated cursor behavior locally tested, two-renderer convergence and bootstrap race verification pending |
 | shared timers | `src/cloudSync/timers.js` | Implemented protocol foundation; cross-device backend/UI integration pending |
 | duplicate detection | `src/cloudSync/duplicates.js`, tests | Locally verified conservative identity-only behavior; migration integration pending |
 | media transfer | no integrated implementation | Not started |

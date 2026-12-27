@@ -1,12 +1,13 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, pullChanges } from './cloudSync';
 
 class MemoryTable {
   constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
   async add(row) { const value = { ...row }; if (value[this.key] == null && this.key === 'id') value.id = this.nextId++; this.rows.push(value); return value[this.key]; }
+  async put(row) { const value = { ...row }; const existing = this.rows.find(item => item[this.key] === value[this.key]); if (existing) Object.assign(existing, value); else this.rows.push(value); return value[this.key]; }
   async get(id) { return this.rows.find(row => row[this.key] === id); }
   async update(id, patch) { const row = await this.get(id); if (row) Object.assign(row, patch); }
   async delete(id) { this.rows = this.rows.filter(row => row[this.key] !== id); }
-  where(index) { return { equals: value => ({ first: async () => this.rows.find(row => row[index] === value) }) }; }
+  where(index) { return { equals: value => ({ first: async () => this.rows.find(row => row[index] === value), toArray: async () => this.rows.filter(row => row[index] === value) }) }; }
 }
 
 test('classifies existing records and never treats auth as cloud data', () => {
@@ -70,4 +71,55 @@ test('shared timer finalization is idempotent and overlaps are explicit', () => 
   const finalized = finalizeTimer(stopped, 'session-1');
   expect(finalizeTimer(finalized, 'session-2').finalizedSessionId).toBe('session-1');
   expect(findOverlaps([{ startTime: '2026-01-01T10:00:00Z', endTime: '2026-01-01T11:00:00Z' }, { startTime: '2026-01-01T10:30:00Z', endTime: '2026-01-01T11:30:00Z' }])).toHaveLength(1);
+});
+
+test('migration remaps numeric foreign keys to the destination parent identity', () => {
+  const sourceRows = {
+    semesters: [{ id: 7, stableId: 'semester-origin' }],
+    subjects: [{ id: 11, stableId: 'subject-origin', semesterId: 7 }],
+    sessions: [], assessments: [], gradeEntries: []
+  };
+  const targetIds = {
+    semesters: new Map([['semester-origin', 103]]),
+    subjects: new Map(), sessions: new Map(), assessments: new Map(), gradeEntries: new Map()
+  };
+  expect(remapRelationships('subjects', sourceRows.subjects[0], sourceRows, targetIds)).toMatchObject({ semesterId: 103 });
+});
+
+test('pull advances past missing or unsupported journal rows and persists the final cursor', async () => {
+  const database = {
+    semesters: new MemoryTable(), subjects: new MemoryTable(), sessions: new MemoryTable(),
+    assessments: new MemoryTable(), gradeEntries: new MemoryTable(), syncCheckpoints: new MemoryTable('workspaceId'),
+    syncOutbox: new MemoryTable('operationId'), syncConflicts: new MemoryTable(),
+    transaction: async (_mode, ...args) => args.at(-1)()
+  };
+  const pages = [[
+    { revision: 1, entity: 'futureEntity', record_id: 'future', },
+    { revision: 2, entity: 'sessions', record_id: 'gone' }
+  ]];
+  const client = {
+    pullJournal: async () => pages.shift() || [],
+    getRecord: async () => null
+  };
+  const result = await pullChanges(database, { workspaceId: 'workspace-a' }, client);
+  expect(result.cursor).toBe(2);
+  expect((await database.syncCheckpoints.get('workspace-a')).cursor).toBe(2);
+});
+
+test('pull preserves a local unresolved edit and records a durable conflict', async () => {
+  const database = {
+    semesters: new MemoryTable(), subjects: new MemoryTable(), sessions: new MemoryTable(),
+    assessments: new MemoryTable(), gradeEntries: new MemoryTable(), syncCheckpoints: new MemoryTable('workspaceId'),
+    syncOutbox: new MemoryTable('operationId'), syncConflicts: new MemoryTable(),
+    transaction: async (_mode, ...args) => args.at(-1)()
+  };
+  await database.sessions.add({ id: 1, stableId: 'session-1', durationSeconds: 90 });
+  await database.syncOutbox.add({ operationId: 'op-1', recordId: 'session-1', status: 'pending', payload: { durationSeconds: 120 } });
+  const client = {
+    pullJournal: async () => [{ revision: 1, entity: 'sessions', record_id: 'session-1', version: 2 }],
+    getRecord: async () => ({ payload: { durationSeconds: 60 }, version: 2, updated_at: '2026-12-27T00:00:00Z', deleted_at: null })
+  };
+  await pullChanges(database, { workspaceId: 'workspace-a' }, client);
+  expect((await database.sessions.get(1)).durationSeconds).toBe(90);
+  expect(database.syncConflicts.rows).toHaveLength(1);
 });

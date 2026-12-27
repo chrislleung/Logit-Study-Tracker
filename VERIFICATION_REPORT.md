@@ -7,7 +7,9 @@ Date: 2026-12-27
 * Repository is on `cloud-sync`; tracked worktree was clean before implementation.
 * `main` remains a separate worktree at the same stable commit; no Canvas worktree was modified.
 * Baseline: 1 suite, 12 tests passed.
-* Current: 2 suites, 16 tests passed with `npm.cmd test -- --watchAll=false --runInBand`.
+* Current: 2 suites, 24 tests passed with `npm.cmd test -- --watchAll=false --runInBand`.
+* Relationship-aware migration coverage verifies numeric legacy foreign keys map to destination parent IDs.
+* Pull-worker coverage verifies unsupported and missing journal records still advance and persist the synchronization cursor.
 * Production React build passed with `npm.cmd run build`.
 * Electron renderer boundary hardened in source: context isolation enabled, Node integration disabled, web security enabled, and video IPC reduced to an allowlist preload.
 * `npm.cmd run electron:build` passed locally with electron-builder 26.18.0 and Electron 39.8.10; Windows unpacked output and NSIS installer were generated under ignored `dist/`.

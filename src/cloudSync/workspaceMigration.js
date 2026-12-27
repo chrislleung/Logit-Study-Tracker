@@ -14,25 +14,92 @@ const TABLES = {
   workspaceMeta: 'workspaceId, accountId, profile, updatedAt'
 };
 
+const MIGRATION_ORDER = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
+const RELATIONSHIPS = {
+  subjects: { semesterId: 'semesters' },
+  sessions: { semesterId: 'semesters', subjectId: 'subjects' },
+  assessments: { subjectId: 'subjects' },
+  gradeEntries: { subjectId: 'subjects' }
+};
+
 export function openWorkspaceDatabase(profile, accountId) {
   const database = new Dexie(`StudyTrackerDB-${workspaceName(profile, accountId)}`);
   database.version(4).stores(TABLES);
   return database;
 }
 
-export async function migrateGuestWorkspace(source, profile, accountId) {
-  const target = openWorkspaceDatabase(profile, accountId);
-  await target.open();
-  await target.transaction('rw', ...Object.keys(TABLES).map(name => target[name]), async () => {
-    for (const entity of ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries']) {
-      const rows = await source[entity].toArray();
-      for (const row of rows) {
-        const stableId = ensureStableId(row, entity, row.id);
-        const existing = await target[entity].where('stableId').equals(stableId).first();
-        if (!existing) await target[entity].put({ ...row, stableId, updatedAt: row.updatedAt || new Date().toISOString(), deletedAt: row.deletedAt || null });
-      }
-    }
-  });
-  await target.close();
+function stableKey(entity, row) {
+  return ensureStableId(row, entity, row.id);
 }
 
+function sourceRowForId(rows, id) {
+  return rows.find(row => String(row.id) === String(id));
+}
+
+function resolveTargetId(entity, value, sourceRows, targetIds) {
+  if (value == null) return value;
+  const byStableId = targetIds[entity].get(String(value));
+  if (byStableId != null) return byStableId;
+  const source = sourceRowForId(sourceRows[entity], value);
+  if (!source) throw new Error(`Migration cannot resolve ${entity} relationship ${value}`);
+  const resolved = targetIds[entity].get(stableKey(entity, source));
+  if (resolved == null) throw new Error(`Migration ordering error for ${entity} relationship ${value}`);
+  return resolved;
+}
+
+export function remapRelationships(entity, row, sourceRows, targetIds) {
+  const result = { ...row };
+  for (const [field, parentEntity] of Object.entries(RELATIONSHIPS[entity] || {})) {
+    if (result[field] != null) result[field] = resolveTargetId(parentEntity, result[field], sourceRows, targetIds);
+  }
+  return result;
+}
+
+export function createMigrationBackup(sourceRows) {
+  return {
+    format: 'logit-pre-migration-backup',
+    version: 1,
+    createdAt: new Date().toISOString(),
+    entities: Object.fromEntries(MIGRATION_ORDER.map(entity => [entity, sourceRows[entity].map(row => ({ ...row }))]))
+  };
+}
+
+export async function migrateGuestWorkspace(source, profile, accountId, { onBackup } = {}) {
+  const target = openWorkspaceDatabase(profile, accountId);
+  await target.open();
+  try {
+    const sourceRows = Object.fromEntries(await Promise.all(MIGRATION_ORDER.map(async entity => [entity, await source[entity].toArray()])));
+    const backup = createMigrationBackup(sourceRows);
+    if (onBackup) await onBackup(backup);
+    const targetIds = Object.fromEntries(MIGRATION_ORDER.map(entity => [entity, new Map()]));
+    const migrated = [];
+    await target.transaction('rw', ...Object.keys(TABLES).map(name => target[name]), async () => {
+      for (const entity of MIGRATION_ORDER) {
+        for (const sourceRow of sourceRows[entity]) {
+          const stableId = stableKey(entity, sourceRow);
+          const existing = await target[entity].where('stableId').equals(stableId).first();
+          if (existing) {
+            targetIds[entity].set(stableId, existing.id);
+            migrated.push({ entity, stableId, action: 'existing' });
+            continue;
+          }
+          const remapped = remapRelationships(entity, sourceRow, sourceRows, targetIds);
+          delete remapped.id;
+          const id = await target[entity].add({
+            ...remapped,
+            stableId,
+            updatedAt: sourceRow.updatedAt || new Date().toISOString(),
+            deletedAt: sourceRow.deletedAt || null
+          });
+          targetIds[entity].set(stableId, id);
+          migrated.push({ entity, stableId, action: 'imported' });
+        }
+      }
+    });
+    await target.close();
+    return { backup, migrated };
+  } catch (error) {
+    await target.close();
+    throw error;
+  }
+}

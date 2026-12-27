@@ -30,25 +30,51 @@ export async function pullChanges(database, session, client = createSupabaseClie
   if (!client || !session) return { pulled: 0 };
   const workspaceId = session.workspaceId;
   const checkpoint = await database.syncCheckpoints.get(workspaceId) || { workspaceId, cursor: null, bootstrapComplete: false };
-  const journal = await client.pullJournal(session, checkpoint.cursor);
+  if (!workspaceId) throw new Error('Sync session is missing workspaceId');
   let pulled = 0;
-  await database.transaction('rw', database.semesters, database.subjects, database.sessions, database.assessments, database.gradeEntries, database.syncCheckpoints, async () => {
-    for (const change of journal || []) {
-      if (!ENTITIES.has(change.entity)) continue;
-      const remote = await client.getRecord(session, change.entity, change.record_id);
-      if (!remote) continue;
-      const payload = { ...remote.payload, stableId: change.record_id, updatedAt: remote.updated_at, deletedAt: remote.deleted_at };
-      const table = database[change.entity];
-      const local = await table.where('stableId').equals(change.record_id).first();
-      if (local) await table.update(local.id, payload);
-      else await table.add(payload);
-      pulled += 1;
-      checkpoint.cursor = change.revision;
-    }
-    checkpoint.bootstrapComplete = true;
-    checkpoint.updatedAt = new Date().toISOString();
-    await database.syncCheckpoints.put(checkpoint);
-  });
+  let pages = 0;
+  do {
+    const journal = await client.pullJournal(session, checkpoint.cursor, 100);
+    if (!journal?.length) break;
+    let pagePulled = 0;
+    await database.transaction('rw', database.semesters, database.subjects, database.sessions, database.assessments, database.gradeEntries, database.syncCheckpoints, database.syncOutbox, database.syncConflicts, async () => {
+      for (const change of journal) {
+        // The cursor advances for every journal row, including unsupported or
+        // already-purged records. Otherwise one bad row pins every later sync.
+        checkpoint.cursor = change.revision;
+        if (!ENTITIES.has(change.entity)) continue;
+        const remote = await client.getRecord(session, change.entity, change.record_id);
+        if (!remote) continue;
+        const payload = { ...remote.payload, stableId: change.record_id, updatedAt: remote.updated_at, deletedAt: remote.deleted_at };
+        const table = database[change.entity];
+        const local = await table.where('stableId').equals(change.record_id).first();
+        const pending = await database.syncOutbox.where('recordId').equals(change.record_id).toArray();
+        const unresolved = pending.find(operation => operation.status === 'pending' || operation.status === 'retry');
+        if (unresolved) {
+          await database.syncConflicts.add({
+            workspaceId,
+            entity: change.entity,
+            recordId: change.record_id,
+            localPayload: unresolved.payload,
+            remotePayload: payload,
+            serverVersion: change.version || remote.version || null,
+            status: 'open',
+            createdAt: new Date().toISOString()
+          });
+          continue;
+        }
+        if (local) await table.update(local.id, payload);
+        else await table.add(payload);
+        pagePulled += 1;
+      }
+      checkpoint.bootstrapComplete = true;
+      checkpoint.updatedAt = new Date().toISOString();
+      await database.syncCheckpoints.put(checkpoint);
+    });
+    pulled += pagePulled;
+    pages += 1;
+    if (journal.length < 100) break;
+  } while (pages < 1000);
   return { pulled, cursor: checkpoint.cursor };
 }
 
