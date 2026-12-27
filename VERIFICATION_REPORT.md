@@ -14,6 +14,7 @@ Date: 2026-12-27
 * `npm.cmd run test:electron-security` passed using real Electron child processes and an isolated temporary profile: encrypted bytes on disk, restart recovery, corrupted payload rejection, and atomic replacement. It used synthetic credentials and did not contact Supabase.
 * `npm.cmd run test:electron-playwright` passed after a production React build. Playwright `_electron.launch` opened the actual Electron main process, loaded `build/index.html`, and observed the renderer title/body.
 * `npm.cmd run test:electron-two-instance` passed with two real Electron instances and separate temporary user-data profiles; a renderer marker written in instance A was absent from instance B.
+* `electron-playwright-sync-acceptance.js` passed against the running local Supabase stack: two instances signed up/signed in through the actual AccountPanel, migrated independent 100h and 20h guest datasets, converged to 120h and five sessions on each device, matched 120h across nine backend records, and restarted without duplication.
 * Production React build passed with `npm.cmd run build`.
 * Electron renderer boundary hardened in source: context isolation enabled, Node integration disabled, web security enabled, and video IPC reduced to an allowlist preload.
 * `npm.cmd run electron:build` passed locally with electron-builder 26.18.0 and Electron 39.8.10; Windows unpacked output and NSIS installer were generated under ignored `dist/`.
@@ -24,4 +25,4 @@ Date: 2026-12-27
 
 ## Pending evidence
 
-The two-instance test currently proves renderer startup and profile isolation, not authenticated data convergence. Provider flows, broader RLS adversarial tests, real-data migration rehearsal, multi-device convergence, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.
+The authenticated acceptance now proves migration, push/pull convergence, backend ownership of the resulting synthetic records, and restart recovery. Bidirectional edits, offline queue recovery, same-field conflicts, deletions, encrypted workspaces/offline unlock, provider flows, broader RLS adversarial tests, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.

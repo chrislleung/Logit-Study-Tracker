@@ -103,7 +103,9 @@ function createWindow() {
     console.error('[logit] renderer failed to load', { errorCode, errorDescription, validatedURL });
   });
 
-  if (isDev && !isBuiltRendererTest) {
+  if (isBuiltRendererTest && process.env.LOGIT_ELECTRON_TEST_URL) {
+    mainWindow.loadURL(process.env.LOGIT_ELECTRON_TEST_URL);
+  } else if (isDev && !isBuiltRendererTest) {
     mainWindow.loadURL('http://localhost:3000');
     mainWindow.webContents.openDevTools(); 
   } else {

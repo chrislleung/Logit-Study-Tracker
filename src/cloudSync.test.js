@@ -1,4 +1,4 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, pullChanges } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pullChanges } from './cloudSync';
 
 class MemoryTable {
   constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
@@ -84,6 +84,18 @@ test('migration remaps numeric foreign keys to the destination parent identity',
     subjects: new Map(), sessions: new Map(), assessments: new Map(), gradeEntries: new Map()
   };
   expect(remapRelationships('subjects', sourceRows.subjects[0], sourceRows, targetIds)).toMatchObject({ semesterId: 103 });
+});
+
+test('remote payload relationships resolve by stable identity instead of colliding numeric ids', async () => {
+  const database = {
+    semesters: new MemoryTable(),
+    subjects: new MemoryTable()
+  };
+  await database.semesters.add({ id: 8, stableId: 'semester-device-b' });
+  await database.subjects.add({ id: 9, stableId: 'subject-device-b' });
+  await expect(resolveStableRelationships(database, 'subjects', {
+    id: 1, stableId: 'subject-device-a', semesterId: 1, semesterStableId: 'semester-device-b'
+  })).resolves.toMatchObject({ stableId: 'subject-device-a', semesterId: 8 });
 });
 
 test('pull advances past missing or unsupported journal rows and persists the final cursor', async () => {

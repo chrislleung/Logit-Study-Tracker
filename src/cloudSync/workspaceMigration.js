@@ -1,5 +1,7 @@
 import Dexie from 'dexie';
 import { ensureStableId } from './ids';
+import { createOutboxOperation } from './outbox';
+import { withStableRelationships } from './syncRelations';
 import { workspaceName } from './profile';
 
 const TABLES = {
@@ -73,6 +75,7 @@ export async function migrateGuestWorkspace(source, profile, accountId, { onBack
     if (onBackup) await onBackup(backup);
     const targetIds = Object.fromEntries(MIGRATION_ORDER.map(entity => [entity, new Map()]));
     const migrated = [];
+    const workspaceId = workspaceName(profile, accountId);
     await target.transaction('rw', ...Object.keys(TABLES).map(name => target[name]), async () => {
       for (const entity of MIGRATION_ORDER) {
         for (const sourceRow of sourceRows[entity]) {
@@ -91,6 +94,14 @@ export async function migrateGuestWorkspace(source, profile, accountId, { onBack
             updatedAt: sourceRow.updatedAt || new Date().toISOString(),
             deletedAt: sourceRow.deletedAt || null
           });
+          const migratedRecord = await target[entity].get(id);
+          const syncPayload = await withStableRelationships(target, entity, migratedRecord);
+          await target.syncOutbox.add(createOutboxOperation({
+            workspaceId,
+            entity,
+            recordId: stableId,
+            payload: syncPayload
+          }));
           targetIds[entity].set(stableId, id);
           migrated.push({ entity, stableId, action: 'imported' });
         }

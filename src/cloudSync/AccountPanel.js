@@ -44,7 +44,9 @@ export default function AccountPanel({ database, color = '#61dafb', background =
         const result = mode === 'sign-up' ? await client.signUp(email, password) : await client.signIn(email, password);
         const nextSession = result.session || result;
         if (!nextSession.access_token) throw new Error('Authentication succeeded without a session. Check email confirmation settings.');
-        if (!getProfileStorage('activeAccountId', getRuntimeProfile(), null)) await migrateGuestWorkspace(database, getRuntimeProfile(), nextSession.user.id);
+        if (!getProfileStorage('activeAccountId', getRuntimeProfile(), null)) {
+          await migrateGuestWorkspace(database, getRuntimeProfile(), nextSession.user.id);
+        }
         await finish(nextSession);
       }
       setMessage(mode === 'magic' ? 'Check your email for the sign-in link.' : 'Signed in.');

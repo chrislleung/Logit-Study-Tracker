@@ -1,5 +1,6 @@
 import { createSupabaseClient } from './supabaseClient';
 import { markOperationFailed } from './outbox';
+import { resolveStableRelationships } from './syncRelations';
 
 const ENTITIES = new Set(['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries']);
 
@@ -45,7 +46,7 @@ export async function pullChanges(database, session, client = createSupabaseClie
         if (!ENTITIES.has(change.entity)) continue;
         const remote = await client.getRecord(session, change.entity, change.record_id);
         if (!remote) continue;
-        const payload = { ...remote.payload, stableId: change.record_id, updatedAt: remote.updated_at, deletedAt: remote.deleted_at };
+        const payload = await resolveStableRelationships(database, change.entity, { ...remote.payload, stableId: change.record_id, updatedAt: remote.updated_at, deletedAt: remote.deleted_at });
         const table = database[change.entity];
         const local = await table.where('stableId').equals(change.record_id).first();
         const pending = await database.syncOutbox.where('recordId').equals(change.record_id).toArray();

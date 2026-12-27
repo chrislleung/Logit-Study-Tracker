@@ -12,6 +12,9 @@ import { addRecord, updateRecord, deleteRecord, updateManyRecords } from './clou
 import AccountPanel from './cloudSync/AccountPanel';
 import { createSupabaseClient, loadSession, saveSession } from './cloudSync/supabaseClient';
 import { synchronize } from './cloudSync/worker';
+import { createWorkspaceDescriptor } from './cloudSync/workspace';
+import { getRuntimeProfile } from './cloudSync/profile';
+import { setActiveWorkspace } from './cloudSync/context';
 
 const OptimizedImage = React.memo(({ src, size, side, spacing }) => {
     if (!src) return <div style={{width: `${size}px`}}></div>; 
@@ -621,6 +624,9 @@ function App() {
       let session = await loadSession();
       const client = createSupabaseClient();
       if (!session || !client || stopped) return;
+      const accountId = session.user?.id || session.user_id;
+      if (!accountId) throw new Error('Authentication session is missing its account identity');
+      setActiveWorkspace(createWorkspaceDescriptor({ profile: getRuntimeProfile(), accountId }));
       const expiresSoon = session.expires_at && session.expires_at * 1000 < Date.now() + 60_000;
       if (expiresSoon && session.refresh_token) {
         try {

@@ -2,6 +2,7 @@ import { createOutboxOperation } from './outbox';
 import { ensureStableId } from './ids';
 import { getActiveWorkspace } from './context';
 import { isCloudEligible } from './classification';
+import { withStableRelationships } from './syncRelations';
 
 const SYNC_TABLE = 'syncOutbox';
 
@@ -46,12 +47,13 @@ export async function writeMutation(database, entity, operation, options = {}) {
     }
 
     if (shouldQueue) {
+      const syncPayload = await withStableRelationships(database, entity, record);
       await database[SYNC_TABLE].add(createOutboxOperation({
         workspaceId: workspace.workspaceId,
         entity,
         recordId: String(record?.stableId || recordId),
         type: type === 'delete' ? 'delete' : 'upsert',
-        payload: type === 'delete' ? { ...record, deletedAt: new Date().toISOString() } : record,
+        payload: type === 'delete' ? { ...syncPayload, deletedAt: new Date().toISOString() } : syncPayload,
         baseVersion: operation.baseVersion || null
       }));
     }
@@ -79,11 +81,12 @@ export async function updateManyRecords(database, changes, options = {}) {
       const after = await table.get(change.id);
       results.push(after);
       if (shouldQueue && isCloudEligible(change.entity)) {
+        const syncPayload = await withStableRelationships(database, change.entity, after);
         await database[SYNC_TABLE].add(createOutboxOperation({
           workspaceId: workspace.workspaceId,
           entity: change.entity,
           recordId: String(after.stableId || change.id),
-          payload: after,
+          payload: syncPayload,
           baseVersion: change.baseVersion || null
         }));
       }

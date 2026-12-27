@@ -27,7 +27,8 @@
     "electron:build": "npm run build && electron-builder -w",
     "test:electron-security": "node scripts/electron-secure-session-smoke.js",
     "test:electron-playwright": "npm run build && node scripts/electron-playwright-launch-smoke.js",
-    "test:electron-two-instance": "npm run build && node scripts/electron-playwright-two-instance-smoke.js"
+    "test:electron-two-instance": "npm run build && node scripts/electron-playwright-two-instance-smoke.js",
+    "test:electron-sync-acceptance": "npm run build && node scripts/electron-playwright-sync-acceptance.js"
   },
   "build": {
     "appId": "com.logit.app",
