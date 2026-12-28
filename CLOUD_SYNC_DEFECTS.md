@@ -1,6 +1,6 @@
 # Cloud-sync defect register
 
-Updated: 2026-12-27. This register records defects found during the continuation audit; it is not a release sign-off.
+Updated: 2026-12-28. This register records defects found during the continuation audit; it is not a release sign-off.
 
 | Severity | Defect | Root cause | Remediation | Regression evidence |
 |---|---|---|---|---|
@@ -22,4 +22,13 @@ Baseline 874fd09 showed an empty Session History during the authenticated run. R
 
 Reading the same server revision on push rejection and journal pull used to regenerate the conflict revision and clear a partially completed form. Identical revisions now preserve the choice, and a new version still invalidates stale decisions. Account startup also waits for an initialized schema before seeding fixtures. The account settings test waits for encrypted PIN setup to finish before checking the box state.
 
-The current worktree lacks extraResources/distraction_detector.exe. A synchronous missing-module dialog prevented the packaged tracker from opening. The warning now uses the asynchronous message box. A successful installer build alone cannot verify that feature.
+The historical extraResources/distraction_detector.exe was generated and ignored. A separate checkout lacked that file. The repository contains the detector source and both weights. The new PyInstaller build uses dist/native and the package includes its runtime libraries. The isolated packaged test compares the executable hash, runs both models on synthetic input and waits for a keyed Socket.IO connection. A live camera and positive behavioral detection remain unverified.
+
+## Follow-up after c3a3442
+
+- Unlocked tables exposed academic payloads. a24b7db replaces them with an in-memory projection and opaque indexes. Historical storage remnants, unencrypted source files and guest data remain outside this guarantee.
+- An offline timer lacked the stable semester relationship. The saved command now includes both parent references. The disconnected two-device scenario verifies actual semester totals.
+- A second account risked receiving guest records automatically. b40b93e binds the first migration to one account. Fresh sign-in into a different account had zero sessions and zero queued operations.
+- PKCE fixtures do not establish hosted provider behavior. Test actual linking, interrupted flows, challenge expiry and assurance across sensitive operations on staging.
+- The dev dependency audit still includes Electron and build tooling. Treat the Electron runtime as release-relevant even though npm classifies its package as development-only.
+- Portable import previously counted an existing synthetic numeric identity as a duplicate before checking its provenance. de7baf4 retains that row and children referencing the uncertain parent for review. The two Edge fixtures preserved both review records across reload. The guest migration path still needs separate cross-device historical identity tests.

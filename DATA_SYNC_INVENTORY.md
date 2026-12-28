@@ -14,3 +14,7 @@
 Legacy auto-increment IDs are retained for local compatibility. Stable IDs and durable legacy mappings are required before cloud migration is enabled for existing installations.
 
 Local _sync metadata contains the last acknowledged payload and server version for three-way comparison. basePayload, revisions and conflict candidates are private local state. The mutation serializer strips _sync. Historical outbox and conflict rows can retain values after server expiration and need a local retention policy.
+
+## Desktop changes
+
+Account timer state, pending commands and migration review rows use encrypted workspace metadata. Final study records sync through the journal. GIFs, customization preferences and profile images stay local in separate encrypted envelopes. File paths alone cannot deliver a file to another device. Remembered addresses are local and opt-in. Explicit portable exports are plaintext. Private document transfer, version conflicts, authenticated signaling and temporary object cleanup remain open.

@@ -15,7 +15,7 @@ The Electron shell now uses `contextIsolation: true`, `nodeIntegration: false`, 
 
 Secure persistence has a real Electron child-process smoke test for synthetic credentials, but packaged UI verification on each supported Windows credential-provider configuration remains required. OAuth PKCE, MFA, encrypted academic workspace data, offline unlock, and remote revocation remain release gates.
 
-The model does not protect data from a privileged OS administrator, malware, or a compromised device. Same-OS-account isolation requires workspace encryption and OS-protected key lifecycle, which remains pending.
+The model does not protect data from a privileged OS administrator, malware, or a compromised device. The workspace vault and OS-backed wrapping do not isolate users who control the same operating-system account.
 # Workspace encryption and crash recovery
 
 Authenticated academic workspaces use an AES-256-GCM vault envelope in the
@@ -24,15 +24,21 @@ outbox operations, checkpoints, conflicts, and workspace metadata. AES-GCM
 provides authenticated encryption; the workspace identifier is associated data
 and the offline key wrap binds the account identifier as associated data.
 
-While the workspace is unlocked, the application still uses ordinary Dexie
-tables for its runtime data model. Those tables are therefore readable by a
-process that already has access to the profile directory during that interval.
-After each local mutation and synchronization pass, an encrypted recovery
-snapshot is refreshed. An open-workspace marker is left in the vault. On the
-next startup, a stale open marker causes the plaintext tables to be discarded
-before the workspace can be unlocked, so an unexpected renderer termination
-cannot make the stale tables authoritative. The encrypted snapshot is then
-used for recovery after authentication or the configured offline credential.
+From a24b7db, privateIndexes.js intercepts Dexie account tables. The open
+database persists random references and selected index fields. Academic
+payloads, outbox bodies, conflict candidates and timer state live in the
+authenticated vault and an in-process projection. Unlock reconstructs
+the projection. A missing reference fails closed. Clearing the in-memory
+projection on lock invalidates references. Close other instances sharing
+the same profile before opening a workspace. Simultaneous writers to one
+profile are unsupported.
+
+Visible metadata includes database and account identifiers, table membership,
+row counts, stable and numeric IDs, relationship IDs, operation and record
+IDs, entity, status, creation, retry and deletion timestamps, random references,
+vault version and key-wrap parameters. This reveals activity patterns.
+Divergent pre-upgrade rows are preserved in a separate encrypted review copy.
+Recovery tooling for such copies still needs a historical rehearsal.
 
 This is application-level protection, not secure erasure. Clearing IndexedDB
 records does not guarantee removal from historical database pages, journals,
@@ -50,10 +56,12 @@ and ciphertext modification are rejected.
 
 ## Recovery boundary after migration 004
 
-For initialized account databases, protectedWrite includes academic edits, class operations, conflict decisions, acknowledgment and pull transactions with encrypted vault replacement. Dexie.waitFor keeps cryptographic work inside the transaction. Network fetches occur outside it. Snapshot encryption is proportional to workspace size. Measure large profiles before release. Private IPC checks the main frame, key creation requires a matching stored session and refuses replacement, and renderer key deletion is removed. The session still originates in the renderer. Independent main-process authentication validation remains necessary.
+For initialized account databases, protectedWrite includes academic edits, class operations, conflict decisions, acknowledgment and pull transactions with encrypted vault replacement. Dexie.waitFor keeps cryptographic work inside the transaction. Network fetches occur outside it. Snapshot encryption is proportional to workspace size. Measure large profiles before release. Private IPC checks the main frame, key creation requires a matching stored session and refuses replacement, and renderer key deletion is removed. Before saving, main fetches the verified user from the configured Auth origin and checks the account and required assurance. The renderer handles active tokens in memory.
 
-The open IndexedDB tables, base values, operation history and conflicts can contain private plaintext. Recovery snapshots do not protect these from a compromised OS account. No physical erasure guarantee applies. Legacy migration, file and backup paths need separate protection. Offline PIN validation is required on reload. A UI delay alone cannot prevent offline guessing against copied data.
+Account preferences, GIFs and profile photos use separate authenticated envelopes. Guest data and previous browser storage remain outside the vault. Protect exported JSON and CSV, source documents, OS caches and earlier backups separately. An unlocked application, compromised renderer, privileged process, or attacker with the same OS credentials can access sensitive data. No forensic erasure guarantee applies. Weak offline credentials are vulnerable to guessing against copied vaults. Remembered addresses use OS encryption but appear in the guest menu by explicit opt-in.
 
 ## Session revocation
 
 Migration 005 derives device keys from the authenticated session_id claim. Supplied labels and platform names are display information. Revocation restricts Logit record and journal reads and the mutation RPC, persists across token refresh, and prevents re-registration by the same session. The private underlying routine has no ordinary client execute grant. A new successful login creates a new session. Revoking Logit sync access does not invalidate Supabase Auth tokens globally, stop an already committed request, remove local files, or revoke offline PIN access. Require independent checks for each future backend surface.
+
+PrivateDocuments.js accepts individual PDF copies up to 8 MiB. It checks the filename and header, verifies SHA-256 on inventory and export and never executes or renders a document. These checks cannot establish that a file is safe. Each file uses a random local identifier and an authenticated envelope containing the name, digest and bytes. An explicit download leaves a plaintext copy. Backup slots use distinct authenticated contexts in workspaceVault. Local device loss or loss of the key can make every slot unavailable.

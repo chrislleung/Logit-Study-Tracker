@@ -17,20 +17,20 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Atomic local outbox writes | Locally verified | `src/cloudSync/persistence.js` now scopes relationship parents and `syncOutbox` in one transaction; generated stable IDs and update identity preservation are covered; import/export and legacy external mutation paths still need audit |
 | Supabase schema/RLS/RPC | Locally verified | CLI 3.8.0 + Docker; migration reset; synthetic two-user RPC/RLS check passed |
 | Device/account lifecycle foundations | Implemented | Migration 005 enforces sync revocation through the device list. Account deletion and scheduled lifecycle cleanup remain open. |
-| Authentication/session persistence | In progress | Real Electron child-process smoke test verifies encrypted persistence, restart recovery, corruption rejection, and atomic replacement; PKCE, MFA, provider verification, and packaged UI verification pending |
-| Account switching/offline unlock | In progress | Account-specific DB naming, guest migration, encrypted workspace vault, OS-backed account key IPC, account/workspace-bound AES-GCM, encrypted crash-recovery snapshots, stale-open plaintext cleanup, and lock/unlock UI are implemented; isolated Electron acceptance verifies ciphertext inspection, locked-table clearing, offline unlock/relock, wrong credentials, tamper rejection, crash recovery, and account isolation; private media/backups and full authenticated profile acceptance remain pending |
+| Authentication/session persistence | In progress | Real Electron child-process smoke test verifies encrypted persistence, restart recovery, corruption rejection, and atomic replacement; local PKCE and TOTP tests passed. Hosted provider and packaged authentication pending |
+| Account switching/offline unlock | In progress | Account-specific DB naming, guest migration, encrypted workspace vault, OS-backed account key IPC, account/workspace-bound AES-GCM, encrypted crash-recovery snapshots, opaque persistent indexes, and lock/unlock UI are implemented; isolated Electron acceptance verifies ciphertext inspection, locked-table clearing, offline unlock/relock, wrong credentials, tamper rejection, crash recovery, and account isolation; local PDF and backup checks passed. Broader media and historical coverage pending |
 | Bidirectional synchronization worker | In progress | Real REST RPC push, stable relationship-aware journal pull, retry state, pending-operation conflict persistence with idempotent open-conflict updates, durable cursor advancement, and 5s worker integrated; authenticated UI-created logs now synchronize A→B and B→A with identity/relationship checks; concurrent independent and same-field edits verified on sessions |
-| Shared timers | Not started | Protocol and UI pending |
-| Timer/duplicate protocol foundations | Implemented | `src/cloudSync/timers.js`, `duplicates.js`; backend/UI integration pending |
+| Shared timers | Locally verified core | Migration 006 and Tracker UI passed --timers and --offline-timers. Longer sleep and acknowledgment fault tests pending |
+| Timer/duplicate protocol foundations | Implemented | `src/cloudSync/timers.js`, `duplicates.js`; duplicate review integration pending |
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
 | Sync Center/account UI | In progress | Global menu, device management, queue counts, conflict review and recovery integrated. Further settings and sidebar work pending |
-| CSV/JSON portability/importer | In progress | JSON import/merge and JSON/CSV export integrated in account panel; CSV import mapping and hidden Electron profile importer pending |
-| Comprehensive E2E/fault/security tests | In progress | Secure-session, Playwright launch/isolation, authenticated two-instance UI migration, bidirectional UI edit/delete, scoped offline replay, backend tombstones, encrypted-vault startup regression, crypto tamper/context tests, and durable conflict/tombstone unit tests are green; browser contexts, protected files, and wider fault coverage remain pending |
+| CSV/JSON portability/importer | In progress | JSON import/merge and JSON/CSV export integrated in account panel; CSV read/write unit tested. Direct development importer pending |
+| Comprehensive E2E/fault/security tests | In progress | Secure-session, Playwright launch/isolation, authenticated two-instance UI migration, bidirectional UI edit/delete, scoped offline replay, backend tombstones, encrypted-vault startup regression, crypto tamper/context tests, and durable conflict/tombstone unit tests are green; isolated Edge upgrades and PDF storage verified. Broader fault coverage pending |
 | Hosted staging/production setup | Awaiting hosted verification | No hosted project or credentials authorized/used |
 
 ## Current verification
 
-* Current automated tests: 38 passed across 3 suites with `npm.cmd test -- --watchAll=false --runInBand`, including AES-GCM tamper/context-binding, offline-key account/PIN rejection, durable conflict resolution, and local tombstone restoration tests. Electron workspace-security acceptance, secure-session, and two-instance profile-isolation smokes also passed.
+* Current automated tests: 40 passed across 3 suites with `npm.cmd test -- --watchAll=false --runInBand`, including AES-GCM tamper/context-binding, offline-key account/PIN rejection, durable conflict resolution, and local tombstone restoration tests. Electron workspace-security acceptance, secure-session, and two-instance profile-isolation smokes also passed.
 * Production React build: passed.
 * Local Supabase CLI: 3.8.0; Docker stack started; migration reset passed.
 * Synthetic local backend smoke: authenticated RPC accepted, owner read returned one row, second-account read returned zero rows, direct REST insert was denied.
@@ -62,6 +62,14 @@ Encrypted academic workspaces/offline unlock, account switching hardening, broad
 - c05bb47 verified unsigned NSIS packaging and guest-only runtime startup without the missing detector. Authenticated packaging is still pending.
 - b367b4d integrated the global account menu, settings, Sync Center, atomic protected writes and extended acceptance. Both profiles reached 127 hours and remote revocation passed.
 
-Next, add an Electron case where one user deletes a course or assignment while the other edits it, then test parent-first recovery on both profiles and rejection of an intervening third edit during resolution. Continue with main-process verified login, Google PKCE, verification and recovery callbacks and TOTP. Remaining milestones and gates above still apply.
+The recovery and authentication tasks from this checkpoint are covered in the following continuation.
 
 **Remote checkpoint (2026-12-28)** Verified origin/cloud-sync at b5a1b60 after a normal push from e91f15e. This includes 874fd09 and all implementation and verification commits listed above. No merge, deployment or release was performed.
+
+## Continuation from c3a3442
+
+The first push through b40b93e included a917e06 (recovery scenarios, desktop authentication, TOTP and timer RPC), a24b7db (encrypted persistent projection, offline reconciliation and detector verification) and b40b93e (account switching and two targeted npm overrides). The second ordinary push was verified at de7baf4 on origin/cloud-sync. It adds encrypted local backup restore, PDF storage and browser upgrade checks. See VERIFICATION_REPORT.md for the per-build boundaries.
+
+**Next implementation task** Build the read-only development importer against disposable historical Electron profiles. Establish an exclusive, consistent source snapshot before reading a closed profile, refuse busy or unfamiliar sources, preview all tables and files, and test repeat import with collisions. Compare source hashes before and after. The browser fixture only covers schema upgrade in place. Do not use a real profile for this test.
+
+Remaining release gates include broader historical and interruption tests, private media transport and independent cleanup, account deletion and recovery, telemetry and quotas, complete Sync Center and settings, hosted identity linking, authentication assurance and lifecycle checks, inactive collaboration and entitlement foundations, dependency remediation, signed upgrade tests and authorized data rehearsal.

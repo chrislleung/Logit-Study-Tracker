@@ -36,3 +36,11 @@ node scripts/test-device-sessions.js
 ```
 
 This test creates local sessions and checks that another user cannot revoke them. It needs no service-role key. Keep local verification builds separate from release packages.
+
+## Desktop sign-in and timer setup
+
+Apply through 202612280006_study_timers.sql in order. For local Docker use npx.cmd --offline --yes supabase@3.8.0 migration up --local. Keep development services on a trusted isolated network. Check exposed Docker ports before use. Never point the acceptance runner at a hosted project. Reload local Auth after changes to supabase/config.jsonc or email templates. Verify delivery and code expiry separately.
+
+For a future staging project, configure Google in Supabase Auth and register https://<project>.supabase.co/auth/v1/callback with the provider. Allow http://127.0.0.1:43891/auth/* as the desktop return destination. The application accepts the pending random path once. Enable manual identity linking and TOTP enrollment and verification. Configure confirmation, magic link and recovery emails to include the OTP. Keep provider secrets in the service. Only the public HTTPS project origin and anon key belong in the desktop build. npm.cmd run build writes the main-process configuration through scripts/write-auth-config.js. Packaged Auth rejects the local development endpoint.
+
+Verify a real browser round trip, explicit identity link preserving user ID, mail delivery, MFA recovery, role grants, device revocation and rollback on isolated staging before production. No hosted changes were made. Roll back via a compatible application version and forward corrective migrations. Preserve command receipts, tombstones and vault copies.

@@ -26,3 +26,9 @@ The sync protocol uses an idempotent operation ID, account-scoped record key, se
 No hosted project, credentials, real data, OAuth provider, SMTP provider, Storage bucket, or production profile was touched. No real user data is included in this branch. Google/Apple, MFA, media transfer, shared timers, and account UI require the next implementation slices and external configuration.
 
 The account menu now lives in the global header. SyncCenter.js observes Dexie conflicts, queue counts and deleted rows. The app mounts after authenticated vault recovery. See SYNC_PROTOCOL.md for mutation and cleanup behavior and SECURITY_MODEL.md for the on-disk boundaries.
+
+## Local desktop implementation after c3a3442
+
+The main process owns the browser callback, pending PKCE verifier, recent address list and OS-backed session file. AccountPanel performs fresh sign-in after switching, closes the previous workspace and routes each identity to a separate database. The guest migration owner marker prevents automatic copying into a second account on this profile. Old profiles without the marker need upgrade rehearsal.
+
+The encrypted snapshot is authoritative even while unlocked. See SECURITY_MODEL.md for visible indexes and residual exposure. Protected transactions rewrite the snapshot. Separate encrypted assets avoid rewriting images on every record change. SharedTimer stores optimistic transitions in workspaceMeta and uses migration 006. The worker distributes finalized sessions. Sync Center can tombstone an overlapping entry while keeping recovery available.

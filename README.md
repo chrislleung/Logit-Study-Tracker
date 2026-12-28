@@ -125,3 +125,9 @@ Pull requests are welcome! For major changes, please open an issue first to disc
 ## Cloud-sync development branch
 
 Use isolated synthetic profiles only. Open **Account settings** from the top-right menu to set an offline credential or revoke another session?s sync access. Choose **Sync Center** to review conflicting values or restore deleted records. Restore the parent semester or class first. See [local setup](SUPABASE_SETUP.md) and [verification limits](VERIFICATION_REPORT.md) before testing.
+
+## Windows desktop verification
+
+Use an isolated checkout and disposable profile. For the detector, prepare a clean Python environment with python -m pip install -r scripts/detector-requirements.txt and run npm.cmd run build:detector. The tested Windows environment used Python 3.14. The pinned direct dependencies do not lock transitive wheels. The tracked src/distraction_detector.py, yolov8n.pt and yolov8n-pose.pt are packaged by scripts/build-detector.js into dist/native/distraction_detector. Keep the complete directory together. Never source a standalone executable from another installation.
+
+Run scripts/verify-packaged-guest.ps1 from the repository root in an environment allowing local scripts. It builds a separate unconfigured renderer and unsigned NSIS package with publishing disabled, then runs scripts/electron-packaged-guest-smoke.js against the unpacked output. No installation is required. See VERIFICATION_REPORT.md for the actual test boundary.
