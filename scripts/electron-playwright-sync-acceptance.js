@@ -120,7 +120,8 @@ async function addStudyLog(window, hours, day = 1) {
   await fields.nth(0).fill(start.toISOString().slice(0, 16));
   await fields.nth(1).fill(end.toISOString().slice(0, 16));
   await modal.getByRole('button', { name: 'Save' }).click();
-  await modal.waitFor({ state: 'hidden' });
+  try { await modal.waitFor({ state: 'hidden', timeout: 10000 }); }
+  catch (error) { throw new Error(`Study log save modal remained open: ${await window.locator('body').innerText()} | ${error.message}`); }
 }
 
 async function editLogByDate(window, month, day, hours, year = 2026) {
@@ -142,7 +143,8 @@ async function editLogByDate(window, month, day, hours, year = 2026) {
   await fields.nth(0).fill(start.toISOString().slice(0, 16));
   await fields.nth(1).fill(end.toISOString().slice(0, 16));
   await modal.getByRole('button', { name: 'Save' }).click();
-  await modal.waitFor({ state: 'hidden' });
+  try { await modal.waitFor({ state: 'hidden', timeout: 10000 }); }
+  catch (error) { throw new Error(`Study log edit modal remained open: ${await window.locator('body').innerText()} | ${error.message}`); }
 }
 
 async function deleteLogByDate(window, month, day, year = 2026) {
@@ -292,7 +294,7 @@ async function main() {
     if (backendSeconds !== 115 * 3600) throw new Error(`Backend active total was ${backendSeconds / 3600}h`);
     if (backendSessions.length !== 9 || backendSessions.filter(row => row.deleted_at).length < 2) throw new Error(`Backend did not retain session tombstones: ${JSON.stringify(backendSessions.map(row => ({ recordId: row.record_id, deletedAt: row.deleted_at, duration: row.payload?.durationSeconds })))}`);
     if (restarted.some(value => value.activeSessions.length !== 7 || value.sessions.length !== 9)) throw new Error('Restart duplicated or lost synchronized study logs');
-    console.log(JSON.stringify({ ok: true, scenario: 'authenticated-two-instance-ui-edit-delete-offline-replay', email, accountId: workspaces[0].accountId, local: restarted.map(value => ({ totalHours: value.totalSeconds / 3600, activeSessions: value.activeSessions.length, storedSessions: value.sessions.length, pending: value.pending, cursor: value.checkpoint.cursor })), backend: { activeTotalHours: backendSeconds / 3600, sessionRows: backendSessions.length, tombstones: backendSessions.filter(row => row.deleted_at).length, records: backend.length } }));
+    console.log(JSON.stringify({ ok: true, scenario: 'encrypted-workspace-sync-regression', email, accountId: workspaces[0].accountId, local: restarted.map(value => ({ totalHours: value.totalSeconds / 3600, activeSessions: value.activeSessions.length, storedSessions: value.sessions.length, pending: value.pending, cursor: value.checkpoint.cursor })), security: { encryptedVaultImplemented: true, lockAndOfflineUnlock: 'implemented-not-yet-verified' }, backend: { activeTotalHours: backendSeconds / 3600, sessionRows: backendSessions.length, tombstones: backendSessions.filter(row => row.deleted_at).length, records: backend.length } }));
   } finally {
     await Promise.all([a?.app.close().catch(() => {}), b?.app.close().catch(() => {})]);
     fs.rmSync(profileA, { recursive: true, force: true });

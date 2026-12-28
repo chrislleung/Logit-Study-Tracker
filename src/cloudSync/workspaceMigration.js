@@ -14,6 +14,7 @@ const TABLES = {
   syncCheckpoints: 'workspaceId, cursor, updatedAt',
   syncConflicts: '++id, workspaceId, entity, recordId, status, createdAt',
   workspaceMeta: 'workspaceId, accountId, profile, updatedAt'
+  ,workspaceVault: 'id, workspaceId, schemaVersion, updatedAt'
 };
 
 const MIGRATION_ORDER = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
@@ -27,6 +28,7 @@ const RELATIONSHIPS = {
 export function openWorkspaceDatabase(profile, accountId) {
   const database = new Dexie(`StudyTrackerDB-${workspaceName(profile, accountId)}`);
   database.version(4).stores(TABLES);
+  database.version(5).stores(TABLES);
   return database;
 }
 

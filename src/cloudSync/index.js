@@ -15,3 +15,4 @@ export * from './portability';
 export * from './syncRelations';
 export * from './duplicates';
 export * from './timers';
+export * from './workspaceSecurity';

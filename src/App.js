@@ -13,8 +13,9 @@ import AccountPanel from './cloudSync/AccountPanel';
 import { createSupabaseClient, loadSession, saveSession } from './cloudSync/supabaseClient';
 import { synchronize } from './cloudSync/worker';
 import { createWorkspaceDescriptor } from './cloudSync/workspace';
-import { getRuntimeProfile } from './cloudSync/profile';
+import { getRuntimeProfile, getProfileStorage } from './cloudSync/profile';
 import { setActiveWorkspace } from './cloudSync/context';
+import { initializeWorkspaceEncryption, unlockWorkspace } from './cloudSync/workspaceSecurity';
 
 const OptimizedImage = React.memo(({ src, size, side, spacing }) => {
     if (!src) return <div style={{width: `${size}px`}}></div>; 
@@ -623,9 +624,19 @@ function App() {
     const start = async () => {
       let session = await loadSession();
       const client = createSupabaseClient();
-      if (!session || !client || stopped) return;
+      if (!session) {
+        const offlineAccountId = getProfileStorage('activeAccountId', getRuntimeProfile(), null);
+        if (offlineAccountId && getProfileStorage('offlineUnlocked', getRuntimeProfile(), null) === '1') {
+          setActiveWorkspace(createWorkspaceDescriptor({ profile: getRuntimeProfile(), accountId: offlineAccountId }));
+          return;
+        }
+        return;
+      }
+      if (!client || stopped) return;
       const accountId = session.user?.id || session.user_id;
       if (!accountId) throw new Error('Authentication session is missing its account identity');
+      try { await initializeWorkspaceEncryption(db, accountId); await unlockWorkspace(db, accountId); }
+      catch { if (!stopped) setSyncStatus('locked'); return; }
       setActiveWorkspace(createWorkspaceDescriptor({ profile: getRuntimeProfile(), accountId }));
       const expiresSoon = session.expires_at && session.expires_at * 1000 < Date.now() + 60_000;
       if (expiresSoon && session.refresh_token) {

@@ -5,6 +5,8 @@ import { createWorkspaceDescriptor } from './workspace';
 import { getProfileStorage, setProfileStorage, getRuntimeProfile, workspaceName } from './profile';
 import { migrateGuestWorkspace } from './workspaceMigration';
 import { exportWorkspace, serializeWorkspace, parseWorkspace, mergeWorkspace } from './portability';
+import { lockWorkspace, enableOfflineUnlock, disableOfflineUnlock, getWorkspaceSecurityStatus } from './workspaceSecurity';
+import { openWorkspaceDatabase } from './workspaceMigration';
 
 export default function AccountPanel({ database, color = '#61dafb', background = '#282c34', text = '#fff', onSessionChange }) {
   const [open, setOpen] = useState(false);
@@ -14,11 +16,14 @@ export default function AccountPanel({ database, color = '#61dafb', background =
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [session, setSession] = useState(null);
+  const [offlinePin, setOfflinePin] = useState('');
+  const [offlineUnlockEnabled, setOfflineUnlockEnabled] = useState(false);
+  const [lockedAccountId] = useState(() => getProfileStorage('lastLockedAccountId', getRuntimeProfile(), null) || '');
   useEffect(() => {
     let mounted = true;
-    loadSession().then(value => { if (mounted) setSession(value); });
+    loadSession().then(async value => { if (mounted) { setSession(value); if (value) setOfflineUnlockEnabled((await getWorkspaceSecurityStatus(database)).offlineUnlockEnabled); } });
     return () => { mounted = false; };
-  }, []);
+  }, [database]);
   const configured = Boolean(getSupabaseConfig());
 
   const finish = async (nextSession) => {
@@ -54,12 +59,49 @@ export default function AccountPanel({ database, color = '#61dafb', background =
   };
 
   const signOut = async () => {
+    const accountId = session?.user?.id || session?.user_id;
     try { if (session) await createSupabaseClient()?.signOut(session.access_token); } catch { /* local sign-out must work offline */ }
+    if (accountId) {
+      const lockResult = await lockWorkspace(database, accountId);
+      if (lockResult.offlineUnlockEnabled) setProfileStorage('lastLockedAccountId', accountId, getRuntimeProfile(), null);
+    }
     await clearSession();
     setSession(null);
     setProfileStorage('activeAccountId', '', getRuntimeProfile(), null);
     onSessionChange?.(null);
     window.location.reload();
+  };
+
+  const unlockOffline = async () => {
+    if (!lockedAccountId || offlinePin.length < 8) return setMessage('Enter the configured offline unlock credential.');
+    const offlineDatabase = openWorkspaceDatabase(getRuntimeProfile(), lockedAccountId);
+    try {
+      await offlineDatabase.open();
+      const { unlockWorkspace } = await import('./workspaceSecurity');
+      await unlockWorkspace(offlineDatabase, lockedAccountId, offlinePin);
+      setProfileStorage('activeAccountId', lockedAccountId, getRuntimeProfile(), null);
+      setProfileStorage('offlineUnlocked', '1', getRuntimeProfile(), null);
+      window.location.reload();
+    } catch (error) { setMessage(error.message); await offlineDatabase.close(); }
+  };
+
+  const lockOffline = async () => {
+    const accountId = getProfileStorage('activeAccountId', getRuntimeProfile(), null);
+    try {
+      await lockWorkspace(database, accountId, { pin: offlinePin });
+      setProfileStorage('activeAccountId', '', getRuntimeProfile(), null);
+      setProfileStorage('offlineUnlocked', '', getRuntimeProfile(), null);
+      setProfileStorage('lastLockedAccountId', accountId, getRuntimeProfile(), null);
+      window.location.reload();
+    } catch (error) { setMessage(error.message); }
+  };
+
+  const configureOfflineUnlock = async enabled => {
+    const accountId = session?.user?.id || session?.user_id;
+    try {
+      if (enabled) { await enableOfflineUnlock(database, accountId, offlinePin); setOfflineUnlockEnabled(true); setMessage('Offline unlock enabled for this device.'); }
+      else { await disableOfflineUnlock(database, accountId); setOfflineUnlockEnabled(false); setMessage('Offline unlock disabled.'); }
+    } catch (error) { setMessage(error.message); }
   };
 
   const downloadExport = async format => {
@@ -82,8 +124,22 @@ export default function AccountPanel({ database, color = '#61dafb', background =
     {open && <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', right: 0, top: '42px', zIndex: 1100, width: '290px', padding: '16px', borderRadius: '8px', background, color: text, border: `1px solid ${color}`, boxShadow: '0 5px 18px rgba(0,0,0,.35)' }}>
       {session ? <>
         <div style={{ marginBottom: '12px' }}>Signed in as <strong>{session.user?.email || 'account'}</strong></div>
+        <div style={{ borderTop: `1px solid ${text}`, paddingTop: '8px', marginBottom: '10px' }}>
+          <strong>Workspace security</strong>
+          <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}>Offline unlock credential
+            <input aria-label="Offline unlock credential" type="password" minLength="8" value={offlinePin} onChange={event => setOfflinePin(event.target.value)} placeholder="At least 8 characters" />
+          </label>
+          <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}><input type="checkbox" checked={offlineUnlockEnabled} onChange={event => configureOfflineUnlock(event.target.checked)} /> Allow offline unlock on this device</label>
+          <small style={{ display: 'block', marginTop: '5px', opacity: 0.75 }}>Academic records are encrypted at rest; offline unlock never creates a cloud session.</small>
+        </div>
         <button onClick={signOut} style={{ width: '100%', padding: '8px' }}>Sign out on this device</button>
       </> : <>
+        {lockedAccountId && <div style={{ borderBottom: `1px solid ${text}`, paddingBottom: '10px', marginBottom: '10px' }}>
+          <strong>Offline workspace</strong>
+          <p style={{ fontSize: '0.8rem', opacity: 0.8 }}>Unlock the last account locally. This does not sign in to cloud services.</p>
+          <input aria-label="Offline unlock credential" type="password" minLength="8" value={offlinePin} onChange={event => setOfflinePin(event.target.value)} placeholder="Offline credential" />
+          <button onClick={unlockOffline} style={{ width: '100%', marginTop: '6px' }}>Unlock workspace offline</button>
+        </div>}
         <div style={{ display: 'flex', gap: '5px', marginBottom: '10px' }}>
           <button onClick={() => setMode('sign-in')}>Sign in</button><button onClick={() => setMode('sign-up')}>Create account</button><button onClick={() => setMode('magic')}>Email link</button>
         </div>
@@ -92,6 +148,7 @@ export default function AccountPanel({ database, color = '#61dafb', background =
           {mode !== 'magic' && <input aria-label="Password" type="password" required minLength="8" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" />}
           <button disabled={busy} type="submit">{busy ? 'Working…' : mode === 'sign-up' ? 'Create account' : mode === 'magic' ? 'Send email link' : 'Sign in'}</button>
         </form>
+        {getProfileStorage('offlineUnlocked', getRuntimeProfile(), null) === '1' && <button onClick={lockOffline} style={{ width: '100%', marginTop: '8px' }}>Lock offline workspace</button>}
         <p style={{ fontSize: '0.8rem', opacity: 0.8 }}>Connecting an account uploads eligible structured study data after local migration.</p>
         <div style={{ borderTop: `1px solid ${text}`, paddingTop: '8px', marginTop: '8px' }}>
           <strong>Data portability</strong>

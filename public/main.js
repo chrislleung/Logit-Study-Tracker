@@ -17,6 +17,7 @@ if (process.platform === 'win32') {
 let mainWindow;
 let pythonProcess = null;
 const AUTH_SESSION_FILE = 'logit-auth-session.bin';
+const WORKSPACE_KEYS_DIR = 'logit-workspace-keys';
 
 function authSessionPath() { return path.join(app.getPath('userData'), AUTH_SESSION_FILE); }
 function readSecureSession() {
@@ -35,9 +36,39 @@ function writeSecureSession(session) {
   fs.renameSync(temporary, target);
 }
 function clearSecureSession() { if (fs.existsSync(authSessionPath())) fs.rmSync(authSessionPath(), { force: true }); }
+function workspaceKeyPath(accountId) {
+  if (typeof accountId !== 'string' || !/^[a-zA-Z0-9-]{8,128}$/.test(accountId)) throw new Error('Invalid workspace account identity');
+  const crypto = require('crypto');
+  const digest = crypto.createHash('sha256').update(accountId).digest('hex');
+  return path.join(app.getPath('userData'), WORKSPACE_KEYS_DIR, `${digest}.bin`);
+}
+function loadWorkspaceKey(accountId) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('OS-backed secure storage is unavailable; refusing plaintext workspace keys');
+  const session = readSecureSession();
+  if (!session?.user?.id || session.user.id !== accountId) throw new Error('Workspace key access requires an authenticated matching account');
+  const target = workspaceKeyPath(accountId);
+  if (!fs.existsSync(target)) return null;
+  const value = safeStorage.decryptString(fs.readFileSync(target));
+  if (!/^[A-Za-z0-9+/=]{40,}$/.test(value)) throw new Error('Malformed encrypted workspace key refused');
+  return value;
+}
+function saveWorkspaceKey(accountId, encodedKey) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('OS-backed secure storage is unavailable; refusing plaintext workspace keys');
+  if (typeof encodedKey !== 'string' || !/^[A-Za-z0-9+/=]{40,}$/.test(encodedKey)) throw new Error('Malformed workspace key refused');
+  const directory = path.join(app.getPath('userData'), WORKSPACE_KEYS_DIR);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const target = workspaceKeyPath(accountId);
+  const temporary = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, safeStorage.encryptString(encodedKey), { mode: 0o600 });
+  fs.renameSync(temporary, target);
+}
+function clearWorkspaceKey(accountId) { const target = workspaceKeyPath(accountId); if (fs.existsSync(target)) fs.rmSync(target, { force: true }); }
 ipcMain.handle('auth-session-load', () => readSecureSession());
 ipcMain.handle('auth-session-save', (_event, session) => writeSecureSession(session));
 ipcMain.handle('auth-session-clear', () => clearSecureSession());
+ipcMain.handle('workspace-key-load', (_event, accountId) => loadWorkspaceKey(accountId));
+ipcMain.handle('workspace-key-save', (_event, accountId, encodedKey) => saveWorkspaceKey(accountId, encodedKey));
+ipcMain.handle('workspace-key-clear', (_event, accountId) => clearWorkspaceKey(accountId));
 
 // --- Function to start Python in the background ---
 function startPythonScript() {

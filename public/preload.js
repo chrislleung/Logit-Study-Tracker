@@ -7,5 +7,8 @@ contextBridge.exposeInMainWorld('logitDesktop', {
   closeVideoWindow: () => ipcRenderer.send('close-video-window'),
   loadAuthSession: () => ipcRenderer.invoke('auth-session-load'),
   saveAuthSession: session => ipcRenderer.invoke('auth-session-save', session),
-  clearAuthSession: () => ipcRenderer.invoke('auth-session-clear')
+  clearAuthSession: () => ipcRenderer.invoke('auth-session-clear'),
+  loadWorkspaceKey: accountId => ipcRenderer.invoke('workspace-key-load', accountId),
+  saveWorkspaceKey: (accountId, encodedKey) => ipcRenderer.invoke('workspace-key-save', accountId, encodedKey),
+  clearWorkspaceKey: accountId => ipcRenderer.invoke('workspace-key-clear', accountId)
 });

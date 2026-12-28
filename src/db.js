@@ -70,3 +70,16 @@ db.version(4).stores({
     });
   }
 });
+
+db.version(5).stores({
+  semesters: '++id, archived, stableId, updatedAt, deletedAt',
+  subjects: '++id, semesterId, stableId, updatedAt, deletedAt',
+  sessions: '++id, semesterId, subject, subjectId, stableId, updatedAt, deletedAt',
+  assessments: '++id, subjectId, type, stableId, updatedAt, deletedAt',
+  gradeEntries: '++id, subjectId, category, stableId, updatedAt, deletedAt',
+  syncOutbox: 'operationId, workspaceId, status, nextAttemptAt, entity, recordId, createdAt',
+  syncCheckpoints: 'workspaceId, cursor, updatedAt',
+  syncConflicts: '++id, workspaceId, entity, recordId, status, createdAt',
+  workspaceMeta: 'workspaceId, accountId, profile, updatedAt',
+  workspaceVault: 'id, workspaceId, schemaVersion, updatedAt'
+});
