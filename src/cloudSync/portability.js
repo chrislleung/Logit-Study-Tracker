@@ -1,4 +1,11 @@
-import { ensureStableId } from './ids';
+import Dexie from 'dexie';
+import { protectedWrite } from './workspaceSecurity';
+import { getActiveWorkspace } from './context';
+import { createOutboxOperation } from './outbox';
+import { RELATIONS, withStableRelationships } from './syncRelations';
+
+const privateKeys = new Set(['_sync','_expired','__proto__','constructor','prototype','access_token','refresh_token','password','token','encryptionKey']);
+const clean = row => JSON.parse(JSON.stringify(row,(key,value) => privateKeys.has(key) ? undefined : value));
 
 export const PORTABLE_ENTITIES = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
 export const PORTABLE_FORMAT_VERSION = 1;
@@ -10,45 +17,80 @@ export async function exportWorkspace(database) {
 }
 
 export function serializeWorkspace(data, format = 'json') {
-  const portable = { ...data, entities: Object.fromEntries(PORTABLE_ENTITIES.map(entity => [entity, data.entities?.[entity] || []])) };
+  const portable = { ...data, entities: Object.fromEntries(PORTABLE_ENTITIES.map(entity => [entity, (data.entities?.[entity] || []).map(clean)])) };
   if (format === 'json') return JSON.stringify(portable, null, 2);
   if (format !== 'csv') throw new Error('Unsupported export format');
   const rows = [['entity', 'stableId', 'id', 'payload']];
-  for (const entity of PORTABLE_ENTITIES) for (const record of data.entities?.[entity] || []) rows.push([entity, record.stableId || '', record.id ?? '', JSON.stringify(record)]);
+  for (const entity of PORTABLE_ENTITIES) for (const record of portable.entities[entity]) rows.push([entity, record.stableId || '', record.id ?? '', JSON.stringify(record)]);
   return rows.map(row => row.map(csvEscape).join(',')).join('\n');
 }
 
 function csvEscape(value) {
-  const text = String(value ?? '');
+  const raw = String(value ?? '');
+  const text = /^\s*[=+@-]/.test(raw) ? "'"+raw : raw;
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function parseWorkspace(text, format = 'json') {
   if (format === 'json') {
     const value = JSON.parse(text);
-    if (value?.format !== 'logit-workspace' || value.version > PORTABLE_FORMAT_VERSION) throw new Error('Unsupported Logit workspace export');
+    if (value?.format !== 'logit-workspace' || value.version !== PORTABLE_FORMAT_VERSION) throw new Error('Unsupported Logit workspace export');
     return value;
   }
   throw new Error('CSV import requires a structured JSON export; CSV is export-only until column mapping is reviewed');
 }
 
 export async function mergeWorkspace(database, data) {
-  if (!data?.entities) throw new Error('Invalid workspace data');
-  const result = { inserted: 0, skippedDuplicates: 0, entities: {} };
-  await database.transaction('rw', ...PORTABLE_ENTITIES.map(entity => database[entity]), async () => {
+  if (data?.format !== 'logit-workspace' || data.version !== 1 || !data.entities) throw new Error('Invalid workspace data');
+  const workspace = getActiveWorkspace();
+  const result = { inserted:0, skippedDuplicates:0, review:0 };
+  const tables = [...PORTABLE_ENTITIES.map(name => database[name]),database.workspaceMeta,database.syncOutbox];
+  const sources = {};
+  for (const name of PORTABLE_ENTITIES) {
+    sources[name] = data.entities[name] ?? [];
+    if (!Array.isArray(sources[name]) || sources[name].length > 100000) throw new Error('Invalid import table');
+  }
+  return protectedWrite(database,tables,async () => {
     for (const entity of PORTABLE_ENTITIES) {
-      let inserted = 0; let skippedDuplicates = 0;
-      for (const source of data.entities[entity] || []) {
-        const stableId = ensureStableId(source, entity, source.id);
-        const existing = await database[entity].where('stableId').equals(stableId).first();
-        if (existing) { skippedDuplicates += 1; continue; }
-        const record = { ...source, stableId, deletedAt: source.deletedAt || null, updatedAt: source.updatedAt || new Date().toISOString() };
-        await database[entity].put(record);
-        inserted += 1;
+      for (const source of sources[entity]) {
+        if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Invalid import row');
+        const row = clean(source);
+        const stable = row.stableId;
+        const existing = typeof stable === 'string' && stable ? await database[entity].where('stableId').equals(stable).first() : null;
+        if (existing) { result.skippedDuplicates++; continue; }
+        let reason = '';
+        if (!stable || typeof stable !== 'string' || stable.length > 200 || /^\w+:\d+$/.test(stable)) reason = 'Uncertain identity';
+        if (entity === 'sessions' && (!Number.isFinite(row.durationSeconds) || row.durationSeconds < 0 || !Number.isFinite(Date.parse(row.startTime)))) reason = 'Invalid study session';
+        if (row.deletedAt) reason = 'Historical deletion';
+        for (const {field,stableField,parent} of RELATIONS[entity] || []) {
+          if (row[field] == null && !row[stableField]) continue;
+          const candidates = sources[parent].filter(p => p.id === row[field]);
+          const key = row[stableField] || (candidates.length === 1 && candidates[0].stableId);
+          const match = typeof key === 'string' && key && await database[parent].where('stableId').equals(key).first();
+          if (!match || match.deletedAt) { reason = 'Missing or ambiguous '+parent; break; }
+          row[field] = match.id;
+          delete row[stableField];
+        }
+        if (reason) {
+          const digest = await importReviewId(entity,source);
+          await database.workspaceMeta.put({workspaceId:'review:'+digest,entity,source:clean(source),reason});
+          result.review++;
+          continue;
+        }
+        delete row.id;
+        row.deletedAt = null;
+        row.id = await database[entity].add(row);
+        if (workspace?.accountId) await database.syncOutbox.add(createOutboxOperation({
+          workspaceId:workspace.workspaceId,entity,recordId:stable,payload:await withStableRelationships(database,entity,row)
+        }));
+        result.inserted++;
       }
-      result.entities[entity] = { inserted, skippedDuplicates };
-      result.inserted += inserted; result.skippedDuplicates += skippedDuplicates;
     }
+    return result;
   });
-  return result;
+}
+
+function importReviewId(entity,source) {
+  const data = new TextEncoder().encode(JSON.stringify([entity,clean(source)]));
+  return Dexie.waitFor(window.crypto.subtle.digest('SHA-256',data)).then(bytes => Array.from(new Uint8Array(bytes)).join('-'));
 }

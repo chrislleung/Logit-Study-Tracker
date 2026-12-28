@@ -26,8 +26,21 @@ async function request(config, path, options = {}) {
 
 export function createSupabaseClient(config = getSupabaseConfig()) {
   if (!config) return null;
+  const authenticated = (session,path,method='GET',data) => request(config,AUTH_PATH+path,{
+    method,headers:{Authorization:'Bearer '+session.access_token},body:JSON.stringify(data)
+  });
   return {
     config,
+    user:session => authenticated(session,'/user'),
+    updateUser:(session,data) => authenticated(session,'/user','PUT',data),
+    verifyEmail:(email,token,type) => request(config,AUTH_PATH+'/verify',{method:'POST',body:JSON.stringify({email,token,type})}),
+    enroll:session => authenticated(session,'/factors','POST',{factor_type:'totp',friendly_name:'Logit authenticator',issuer:'Logit'}),
+    unenroll:(session,id) => authenticated(session,'/factors/'+encodeURIComponent(id),'DELETE'),
+    async verifyFactor(session,id,code) {
+      const base = '/factors/'+encodeURIComponent(id);
+      const challenge = await authenticated(session,base+'/challenge','POST',{});
+      return authenticated(session,base+'/verify','POST',{challenge_id:challenge.id,code});
+    },
     async signUp(email, password) {
       return request(config, `${AUTH_PATH}/signup`, { method: 'POST', body: JSON.stringify({ email, password }) });
     },
@@ -46,6 +59,9 @@ export function createSupabaseClient(config = getSupabaseConfig()) {
     async signOut(accessToken) {
       return request(config, `${AUTH_PATH}/logout?scope=local`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } });
     },
+    timer:(session,command) => request(config,REST_PATH+'/rpc/logit_timer',{
+      method:'POST',headers:{Authorization:'Bearer '+session.access_token},body:JSON.stringify(command),signal:AbortSignal.timeout(12000)
+    }),
     async registerDevice(session) {
       return request(config, REST_PATH+'/rpc/logit_register_device', {
         method:'POST', headers:{Authorization:'Bearer '+session.access_token},

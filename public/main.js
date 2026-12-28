@@ -73,7 +73,34 @@ function privateHandler(channel, handler) {
   });
 }
 privateHandler('auth-session-load', readSecureSession);
-privateHandler('auth-session-save', writeSecureSession);
+const { createDesktopAuth } = require('./desktop-auth');
+let desktopAuth;
+function authConfig() {
+  const manifest = path.join(__dirname,'auth-config.json');
+  const value = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest,'utf8')) :
+    !app.isPackaged && { url:process.env.REACT_APP_SUPABASE_URL,anonKey:process.env.REACT_APP_SUPABASE_ANON_KEY };
+  if (!value?.url || !value.anonKey) return null;
+  const origin = new URL(value.url).origin;
+  if (origin !== value.url || !(origin.startsWith('https://') || (!app.isPackaged && origin === 'http://127.0.0.1:54321'))) return null;
+  return value;
+}
+privateHandler('auth-session-save', async session => {
+  if (!(isBuiltRendererTest && session.access_token === 'synthetic-token' && !process.env.LOGIT_ELECTRON_TEST_URL)) {
+    const config = authConfig();
+    if (!config) throw new Error('Missing trusted Auth configuration');
+    const response = await fetch(config.url+'/auth/v1/user',{headers:{apikey:config.anonKey,Authorization:'Bearer '+session.access_token},redirect:'error',signal:AbortSignal.timeout(12000)});
+    if (!response.ok) throw new Error('Session verification failed');
+    const user = await response.json();
+    if (session.user?.id !== user.id || !user.email_confirmed_at) throw new Error('Account verification failed');
+    const claims = JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url'));
+    if (user.factors?.some(f => f.status === 'verified') && claims.aal !== 'aal2') throw new Error('Authenticator verification required');
+    session.user = user;
+  }
+  writeSecureSession(session);
+});
+privateHandler('google-start', link => desktopAuth.start(link === true));
+privateHandler('google-cancel', () => desktopAuth.cancel());
+privateHandler('google-poll', () => desktopAuth.poll());
 privateHandler('auth-session-clear', clearSecureSession);
 privateHandler('workspace-key-load', loadWorkspaceKey);
 privateHandler('workspace-key-save', saveWorkspaceKey);
@@ -105,7 +132,9 @@ function startPythonScript() {
 
     // SAFEGUARD: Spawn it with the correct "Current Working Directory"
     pythonProcess = spawn(exePath, [], {
-        cwd: path.dirname(exePath) 
+        cwd: path.dirname(exePath),
+        windowsHide:true,
+        env:{...process.env,PYTHONUTF8:'1',YOLO_OFFLINE:'true',YOLO_CONFIG_DIR:path.join(app.getPath('userData'),'detector')}
     });
 
     // SAFEGUARD: Catch crashes instantly
@@ -131,6 +160,7 @@ function createWindow() {
     icon: path.join(__dirname, 'icon.ico'), 
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: isBuiltRendererTest ? ['--logit-isolated-test'] : [],
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: true
@@ -158,7 +188,10 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  desktopAuth = createDesktopAuth({config:authConfig(),directory:app.getPath('userData'),storage:safeStorage,
+    currentSession:readSecureSession,openExternal:url => require('electron').shell.openExternal(url)});
+  await desktopAuth.resume();
   startPythonScript(); 
   createWindow();
 }).catch((error) => console.error('[logit] app startup failed', error));

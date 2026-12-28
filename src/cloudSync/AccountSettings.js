@@ -1,3 +1,4 @@
+import AccountSecurity from './AccountSecurity';
 import React, { useEffect, useState } from 'react';
 import { createSupabaseClient, loadSession } from './supabaseClient';
 
@@ -36,6 +37,7 @@ export default function AccountSettings({session,back,center,children}) {
     <h4>Profile</h4>
     <p>{session.user.email}</p>
     <button onClick={center}>Sync Center and deleted records</button>
+    <AccountSecurity session={session}/>
     <h4>Devices</h4>
     <small>Each sign-in creates a session. Revoking one stops cloud sync for that session. Local copies stay on the device.</small>
     {message && <p role="status">{message}</p>}

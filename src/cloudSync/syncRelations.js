@@ -1,4 +1,4 @@
-const RELATIONS = {
+export const RELATIONS = {
   subjects: [{ field: 'semesterId', stableField: 'semesterStableId', parent: 'semesters' }],
   sessions: [
     { field: 'semesterId', stableField: 'semesterStableId', parent: 'semesters' },

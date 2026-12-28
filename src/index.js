@@ -1,3 +1,5 @@
+import { addRecord,updateRecord,deleteRecord,restoreRecord } from './cloudSync/persistence';
+import { resolveStoredConflict } from './cloudSync/conflicts';
 import { setActiveWorkspace } from './cloudSync/context';
 import { createWorkspaceDescriptor } from './cloudSync/workspace';
 import { getRuntimeProfile } from './cloudSync/profile';
@@ -16,6 +18,13 @@ import { HashRouter as Router } from 'react-router-dom';
 // --------------------------
 
 if (window.logitDesktop?.testMode) {
+  window.__logitRecovery = {
+    add:(entity,row) => addRecord(db,entity,row),
+    edit:(entity,id,patch) => updateRecord(db,entity,id,patch),
+    remove:(entity,id) => deleteRecord(db,entity,id),
+    restore:(entity,id) => restoreRecord(db,entity,id),
+    resolve:(id,options) => resolveStoredConflict(db,id,options)
+  };
   const opened = new Map();
   const getDatabase = async accountId => {
     if (!opened.has(accountId)) {

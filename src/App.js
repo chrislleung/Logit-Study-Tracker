@@ -1,3 +1,4 @@
+import SharedTimer from './cloudSync/SharedTimer';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -74,6 +75,7 @@ function App() {
   const [tempSemesterName, setTempSemesterName] = useState("");
 
   // --- Timer & Session State ---
+  const [sharedActive,setSharedActive] = useState(false);
   const [isStudying, setIsStudying] = useState(false);
   const [startTime, setStartTime] = useState(null);
   const [elapsed, setElapsed] = useState(0);
@@ -1393,13 +1395,16 @@ function App() {
                             <div style={{display:'grid', gridTemplateColumns: `1fr auto 1fr`, gap:`${gifSpacing}px`, alignItems:'center'}}>
                                 <div style={{justifySelf:'end'}}><OptimizedImage src={leftGif} size={gifSize} side="left" spacing={gifSpacing} /></div>
                                 <div className="timer-container" style={{margin:0}}>
-                                    <select value={selectedSubjectId} onChange={handleSubjectChange} className="subject-select" disabled={isStudying}><option value="" disabled>Select a Class</option>{isStudying && !subjects.some(sub => sub.id === selectedSubjectId) && <option value={selectedSubjectId}>{selectedSubject} (moved)</option>}{subjects.map(sub => <option key={sub.id} value={sub.id}>{sub.name}</option>)}</select>
-                                    <select value={sessionTag} onChange={(e) => setSessionTag(e.target.value)} className="subject-select" style={{marginTop:'10px', fontSize:'0.9rem', width:'80%', opacity: selectedSubject ? 1 : 0.5}} disabled={!selectedSubject || isStudying}>
+                                    <select value={selectedSubjectId} onChange={handleSubjectChange} className="subject-select" disabled={isStudying || sharedActive}><option value="" disabled>Select a Class</option>{isStudying && !subjects.some(sub => sub.id === selectedSubjectId) && <option value={selectedSubjectId}>{selectedSubject} (moved)</option>}{subjects.map(sub => <option key={sub.id} value={sub.id}>{sub.name}</option>)}</select>
+                                    <select value={sessionTag} onChange={(e) => setSessionTag(e.target.value)} className="subject-select" style={{marginTop:'10px', fontSize:'0.9rem', width:'80%', opacity: selectedSubject ? 1 : 0.5}} disabled={!selectedSubject || isStudying || sharedActive}>
                                         <option value="">General Study (No Tag)</option>
                                         {assignmentTypes.map(t => (<option key={t} value={t}>{t}</option>))}
                                     </select>
+                                    {getProfileStorage('activeAccountId') ?
+                                      <SharedTimer db={db} subject={subjects.find(s=>s.id===selectedSubjectId)} tag={sessionTag}
+                                        format={formatTime} color={primaryColor} onActive={setSharedActive}/> : <>
                                     <h2>{formatTime(elapsed)}</h2>
-                                    {!isStudying ? <button className="btn start" onClick={handleStart} style={{backgroundColor: primaryColor, color: '#000'}}>Start Studying</button> : <button className="btn stop" onClick={handleStop}>Stop</button>}
+                                    {!isStudying ? <button className="btn start" onClick={handleStart} style={{backgroundColor: primaryColor, color: '#000'}}>Start Studying</button> : <button className="btn stop" onClick={handleStop}>Stop</button>}</>}
                                 </div>
                                 <div style={{justifySelf:'start'}}><OptimizedImage src={rightGif} size={gifSize} side="right" spacing={gifSpacing} /></div>
                             </div>

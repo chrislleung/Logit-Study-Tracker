@@ -25,6 +25,9 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState('sign-in');
   const [email, setEmail] = useState('');
+  const [code,setCode] = useState('');
+  const [step,setStep] = useState(null);
+  const [google,setGoogle] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -51,28 +54,81 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
     window.location.reload();
   };
 
+  const accept = async (value,recovery=false) => {
+    const client = createSupabaseClient();
+    const user = await client.user(value);
+    const factor = user.factors?.find(f => f.factor_type === 'totp' && f.status === 'verified');
+    const claims = JSON.parse(atob(value.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+    if (factor && claims.aal !== 'aal2') {
+      setStep({type:'totp',value,factor:factor.id,recovery});
+      setCode(''); setMessage('Enter your authenticator code.'); return;
+    }
+    if (!user.email_confirmed_at) throw new Error('Verify your email first.');
+    if (recovery) {
+      setPassword(''); setStep({type:'password',value}); setMessage('Choose a new password.'); return;
+    }
+    if (!session) await migrateGuestWorkspace(database,getRuntimeProfile(),user.id);
+    await finish({...value,user});
+  };
+
+  const googleStart = async link => {
+    try {
+      setMessage('');
+      await window.logitDesktop.startGoogle(link);
+      setGoogle(true);
+    } catch { setMessage('Unable to open Google sign-in. Check your provider configuration.'); }
+  };
+  useEffect(() => {
+    if (!configured || !window.logitDesktop?.pollGoogle) return;
+    let running = false;
+    const poll = async () => {
+      if (running) return;
+      running = true;
+      try {
+        const result = await window.logitDesktop.pollGoogle();
+        setGoogle(!!result.pending);
+        if (result.session || result.error || result.pending) setOpen(true);
+        if (result.session) await accept(result.session);
+        if (result.error) setMessage(result.error);
+      } catch (error) {setMessage(error.message);}
+      finally { running = false; }
+    };
+    const timer = setInterval(poll,1000);
+    return () => clearInterval(timer);
+    // Each poll uses the current workspace and account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[configured,database,session]);
+
   const submit = async event => {
     event.preventDefault();
     if (!configured) return setMessage('Cloud sync is not configured for this build. Guest mode remains available.');
     setBusy(true); setMessage('');
     try {
       const client = createSupabaseClient();
-      if (mode === 'magic') await client.sendMagicLink(email);
-      else {
-        const result = mode === 'sign-up' ? await client.signUp(email, password) : await client.signIn(email, password);
-        const nextSession = result.session || result;
-        if (!nextSession.access_token) throw new Error('Authentication succeeded without a session. Check email confirmation settings.');
-        if (!getProfileStorage('activeAccountId', getRuntimeProfile(), null)) {
-          await migrateGuestWorkspace(database, getRuntimeProfile(), nextSession.user.id);
-        }
-        await finish(nextSession);
+      if (step?.type === 'password') {
+        await client.updateUser(step.value,{password});
+        await accept(step.value);
+      } else if (step?.type === 'totp') {
+        await accept(await client.verifyFactor(step.value,step.factor,code),step.recovery);
+      } else if (step) {
+        await accept(await client.verifyEmail(email,code,step.type),step.type==='recovery');
+      } else if (mode === 'magic' || mode === 'recover') {
+        if (mode === 'magic') await client.sendMagicLink(email);
+        else await client.resetPassword(email);
+        setStep({type:mode==='magic'?'email':'recovery'}); setCode('');
+        setMessage('Enter the code from your email.');
+      } else {
+        const result = mode === 'sign-up' ? await client.signUp(email,password) : await client.signIn(email,password);
+        const value = result.session || result;
+        if (value.access_token) await accept(value);
+        else {setStep({type:'signup'});setMessage('Enter the verification code from your email.');}
       }
-      setMessage(mode === 'magic' ? 'Check your email for the sign-in link.' : 'Signed in.');
-    } catch (error) { setMessage(error.message); } finally { setBusy(false); }
+    } catch (error) {setMessage(error.message);} finally {setBusy(false);}
   };
 
   const signOut = async () => {
     const accountId = session?.user?.id || session?.user_id;
+    await window.logitDesktop?.cancelGoogle?.();
     setBusy(true);
     window.dispatchEvent(new Event('logit-sign-out'));
     createSupabaseClient()?.signOut(session.access_token).catch(() => {});
@@ -121,7 +177,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
 
   const importExport = async event => {
     const file = event.target.files?.[0]; if (!file) return;
-    try { const data = parseWorkspace(await file.text(), 'json'); const result = await mergeWorkspace(database, data); setMessage(`Imported ${result.inserted} records; skipped ${result.skippedDuplicates} duplicates.`); }
+    try { const data = parseWorkspace(await file.text(), 'json'); const result = await mergeWorkspace(database, data); setMessage(`Imported ${result.inserted} records; skipped ${result.skippedDuplicates} duplicates. Retained ${result.review} for review.`); }
     catch (error) { setMessage(`Import failed: ${error.message}`); }
     event.target.value = '';
   };
@@ -146,6 +202,10 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}><input type="checkbox" checked={offlineUnlockEnabled} onChange={event => configureOfflineUnlock(event.target.checked)} /> Allow offline unlock on this device</label>
           <small style={{ display: 'block', marginTop: '5px', opacity: 0.75 }}>Recovery snapshots are encrypted. Open tables remain on disk; offline unlock never creates a cloud session.</small>
         </div>
+        {window.logitDesktop?.startGoogle && !session.user.identities?.some(i=>i.provider==='google') && <button disabled={google} onClick={() => googleStart(true)}>Link Google account</button>}
+        <h4>Import study records</h4>
+        <p>New records sync to this account. Existing and deleted records are preserved.</p>
+        <label>Import JSON <input type="file" accept="application/json,.json" onChange={importExport}/></label>
       </AccountSettings> : session ? <>
         <div style={{ marginBottom: '12px' }}>Signed in as <strong>{session.user?.email || 'account'}</strong></div>
         <button style={{width:'100%',padding:8,marginBottom:8}} onClick={() => setSettings(true)}>Account settings</button>
@@ -159,13 +219,17 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
 
           <button onClick={unlockOffline} style={{ width: '100%', marginTop: '6px' }}>Unlock workspace offline</button>
         </div>}
-        <div style={{ display: 'flex', gap: '5px', marginBottom: '10px' }}>
-          <button onClick={() => setMode('sign-in')}>Sign in</button><button onClick={() => setMode('sign-up')}>Create account</button><button onClick={() => setMode('magic')}>Email link</button>
-        </div>
+        {!step && <div style={{ display:'flex',flexWrap:'wrap',gap:5,marginBottom:10 }}>
+          <button onClick={() => setMode('sign-in')}>Sign in</button><button onClick={() => setMode('sign-up')}>Create account</button><button onClick={() => setMode('magic')}>Email code</button>
+          <button onClick={() => setMode('recover')}>Forgot password?</button>
+          {configured && window.logitDesktop?.startGoogle && <button disabled={google} onClick={() => googleStart(false)}>Continue with Google</button>}
+        </div>}
         <form onSubmit={submit} style={{ display: 'grid', gap: '8px' }}>
-          <input aria-label="Email" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" />
-          {mode !== 'magic' && <input aria-label="Password" type="password" required minLength="8" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" />}
-          <button disabled={busy} type="submit">{busy ? 'Working…' : mode === 'sign-up' ? 'Create account' : mode === 'magic' ? 'Send email link' : 'Sign in'}</button>
+          {!step && <input aria-label="Email" type="email" required value={email} onChange={e=>setEmail(e.target.value)}/>}
+          {step && step.type!=='password' ? <input aria-label="Verification code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6,10}" required value={code} onChange={e=>setCode(e.target.value)}/> :
+            (step || !['magic','recover'].includes(mode)) && <input aria-label="Password" type="password" required minLength="8" value={password} onChange={e=>setPassword(e.target.value)}/>}
+          <button disabled={busy || google} type="submit">{busy?'Working...':step?step.type==='password'?'Save new password':'Verify code':mode==='sign-up'?'Create account':mode==='sign-in'?'Sign in':'Send email code'}</button>
+          {step && <button type="button" onClick={()=>{setStep(null);setCode('');setPassword('');setMessage('');}}>Cancel</button>}
         </form>
         <p style={{ fontSize: '0.8rem', opacity: 0.8 }}>Connecting an account uploads eligible structured study data after local migration.</p>
         <div style={{ borderTop: `1px solid ${text}`, paddingTop: '8px', marginTop: '8px' }}>
@@ -174,6 +238,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}>Import JSON <input type="file" accept="application/json,.json" onChange={importExport} /></label>
         </div>
       </>}
+      {google && <button onClick={() => window.logitDesktop.cancelGoogle()}>Cancel Google sign-in</button>}
       {message && <p role="status" style={{ color: color, fontSize: '0.8rem' }}>{message}</p>}
     </div>}
   </div>;

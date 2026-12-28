@@ -17,8 +17,28 @@ app = Flask(__name__)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
 print("Loading AI Models (This might take a few seconds)...")
-model_obj = YOLO('yolov8n.pt')
-model_pose = YOLO('yolov8n-pose.pt')
+from pathlib import Path
+
+model_dir = Path(__file__).resolve().parent
+weights = [model_dir / name for name in ('yolov8n.pt', 'yolov8n-pose.pt')]
+if not all(path.is_file() for path in weights):
+    raise FileNotFoundError("Logit detector weights missing")
+model_obj, model_pose = [YOLO(str(path)) for path in weights]
+
+def blocking_phone(box, width, height):
+    x1, y1, x2, y2 = box
+    return (x2 - x1) * (y2 - y1) > width * height * 0.10
+
+if __name__ == '__main__' and '--self-test' in sys.argv:
+    import numpy as np
+    frame = np.zeros((320, 320, 3), dtype=np.uint8)
+    for model in (model_obj, model_pose):
+        if len(model(frame, verbose=False, imgsz=320)) != 1:
+            raise RuntimeError('Model inference failed')
+    if model_obj.names[67] != 'cell phone' or not blocking_phone((20,20,200,200),320,320) or blocking_phone((0,0,5,5),320,320):
+        raise RuntimeError('Detector classification failed')
+    print('LOGIT_DETECTOR_PASS')
+    sys.exit(0)
 
 # --- CONFIGURATION STATE ---
 # Default to false so it waits for React to enable it
@@ -163,8 +183,7 @@ if __name__ == '__main__':
         if not distracted_this_frame and len(phone_boxes) > 0:
             frame_height, frame_width = frame.shape[:2]
             for (px1, py1, px2, py2) in phone_boxes:
-                phone_area = (px2 - px1) * (py2 - py1)
-                if phone_area > (frame_height * frame_width * 0.10):
+                if blocking_phone((px1,py1,px2,py2), frame_width, frame_height):
                     distracted_this_frame = True
                     cv2.putText(frame, "PHONE BLOCKING CAM", (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
                     break

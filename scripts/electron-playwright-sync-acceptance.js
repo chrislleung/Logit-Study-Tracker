@@ -185,7 +185,7 @@ async function readWorkspace(window) {
       request.onerror = () => reject(request.error);
       request.onsuccess = () => resolve(request.result);
     });
-    const names = ['semesters', 'subjects', 'sessions', 'syncOutbox', 'syncCheckpoints', 'syncConflicts'];
+    const names = ['semesters', 'subjects', 'assessments','workspaceMeta','sessions', 'syncOutbox', 'syncCheckpoints', 'syncConflicts'];
     const result = await new Promise((resolve, reject) => {
       const tx = database.transaction(names, 'readonly');
       const values = {};
@@ -283,6 +283,79 @@ async function verifyOfflineAndDevices(a,b,email,password,hours) {
     return final;
 }
 
+async function recoveryEdges(a,b,email) {
+  const assert = require('node:assert/strict');
+  const act = (instance,method,...args) => instance.window.evaluate(([name,args]) => window.__logitRecovery[name](...args),[method,args]);
+  const wait = async (instance,check,description) => {
+    const deadline = Date.now()+40000;
+    while (Date.now()<deadline) {
+      const state=await readWorkspace(instance.window);
+      if (!state.pending && check(state)) return state;
+      await instance.window.waitForTimeout(400);
+    }
+    throw new Error('Recovery timeout '+description);
+  };
+  const course = s => s.subjects.find(c => c.stableId === 'subject-device-a');
+  const task = s => s.assessments.find(r => r.stableId === 'synthetic-exam');
+  const conflict = s => s.syncConflicts.find(c=>c.recordId==='synthetic-exam' && c.status==='open');
+  const aCourse = course(await readWorkspace(a.window)).id;
+  const aTask = await act(a,'add','assessments',{name:'Exam',type:'Review',date:'2026-10-10',subjectId:aCourse,stableId:'synthetic-exam'});
+  const state = await wait(b,s=>task(s),'create assignment');
+  const bTask=task(state).id;
+  await setSupabaseOffline(b.app,true);
+  await act(b,'edit','assessments',bTask,{name:'Local revision'});
+  await act(a,'remove','subjects',aCourse);
+  await wait(a,s=>course(s).deletedAt,'parent deletion');
+  await setSupabaseOffline(b.app,false);
+  await wait(b,s=>course(s).deletedAt && task(s).name==='Local revision','child modification');
+  await wait(a,s=>task(s).name==='Local revision','child replay');
+  await act(a,'remove','assessments',aTask);
+  await wait(b,s=>task(s).deletedAt,'child deletion');
+  await assert.rejects(act(b,'restore','assessments',bTask),/parent/);
+  await b.window.getByRole('button',{name:new RegExp(email)}).click();
+  await b.window.getByRole('button',{name:/Sync Center/}).click();
+  const restore = text => b.window.getByText(text).locator('..').getByRole('button',{name:'Restore'}).click();
+  await restore(/subjects .*device-a subject/);
+  await wait(a,s=>!course(s).deletedAt,'course recovery');
+  await restore(/assessments .*Local revision/);
+  await wait(a,s=>!task(s).deletedAt && task(s).subjectId===course(s).id,'assignment recovery');
+  await assert.rejects(act(b,'restore','assessments',bTask),/unavailable/);
+  console.log('PASS parent deletion, child edit, parent-first UI restore, repeated restore');
+  await setSupabaseOffline(b.app,true);
+  await act(b,'edit','assessments',bTask,{name:'Disconnected'});
+  await act(a,'remove','assessments',aTask);
+  await wait(a,s=>task(s).deletedAt,'edit against deletion');
+  await setSupabaseOffline(b.app,false);
+  const old=conflict(await wait(b,s=>conflict(s),'edit/delete conflict'));
+  assert.ok(old.remotePayload.deletedAt);
+  await act(a,'restore','assessments',aTask);
+  await act(a,'edit','assessments',aTask,{name:'Intervening change'});
+  const latest=conflict(await wait(b,s=>conflict(s)?.remotePayload.name==='Intervening change','third change'));
+  await assert.rejects(act(b,'resolve',old.id,{revision:old.revision,choices:{deletedAt:{choice:'local'}}}),/Review/);
+  assert.equal(latest.localPayload.name,'Disconnected');
+  await b.window.getByLabel('Resolve name').selectOption('remote');
+  await b.window.getByRole('button',{name:'Apply resolution'}).click();
+  const resolved = await wait(b,s=>!conflict(s) && task(s).name==='Intervening change','new decision');
+  await wait(a,s=>task(s)._sync.version===task(resolved)._sync.version,'resolution acknowledged on A');
+  await act(a,'remove','assessments',aTask);
+  await wait(b,s=>task(s).deletedAt,'intentional deletion');
+  await b.window.getByRole('button',{name:'Back',exact:true}).click();
+  await b.window.getByRole('button',{name:'Account settings',exact:true}).click();
+  const data = {format:'logit-workspace',version:1,entities:{assessments:[
+    {name:'Old backup',stableId:'synthetic-exam',subjectId:1},
+    {name:'Unresolved',stableId:'orphan-exam',subjectId:999}
+  ]}};
+  for (let i=0;i<2;i++) {
+    await b.window.getByLabel('Import JSON').setInputFiles({name:'old.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+    await b.window.getByText(/Retained 1 for review/).waitFor();
+  }
+  const after=await wait(b,s=>s.workspaceMeta.some(r=>r.source?.stableId==='orphan-exam'),'unresolved relationship');
+  assert.equal(after.workspaceMeta.filter(r=>r.source?.stableId==='orphan-exam').length,1);
+  assert.ok(task(after).deletedAt);
+  assert.equal(after.assessments.length,1);
+  console.log('PASS edit/delete, intervening edit, stale decision, historical tombstone and orphan retention');
+}
+
 async function main() {
   const profileA = fs.mkdtempSync(path.join(os.tmpdir(), 'logit-sync-a-'));
   const profileB = fs.mkdtempSync(path.join(os.tmpdir(), 'logit-sync-b-'));
@@ -304,6 +377,48 @@ async function main() {
     await signIn(b.window, email, password);
     const workspaces = await waitForConvergence(a, b, 120 * 3600);
     console.log('Migration converged');
+    if (process.argv.includes('--timers')) {
+      const assert=require('node:assert/strict');
+      const button=(i,name)=>i.window.getByRole('button',{name,exact:true});
+      await Promise.all([a,b].map(i=>i.window.getByText('Tracker',{exact:true}).click()));
+      await a.window.locator('.timer-container select').first().selectOption({label:'device-a subject'});
+      await button(a,'Start Studying').click();
+      await button(b,'Pause').waitFor();
+      await b.window.waitForTimeout(1300);
+      await button(b,'Pause').click();
+      await button(a,'Resume').waitFor();
+      await b.app.close();
+      b=await launch(profileB);
+      await button(b,'Resume').waitFor();
+      await button(a,'Resume').click();
+      await button(b,'Pause').waitFor();
+      await Promise.all([a,b].map(i=>button(i,'Stop').click()));
+      const check = async () => {
+        const deadline=Date.now()+40000;
+        while (Date.now()<deadline) {
+          const rows=await Promise.all([a,b].map(i=>readWorkspace(i.window)));
+          if (rows.every(r=>r.sessions?.some(s=>s.timerId))) {
+            const pair=rows.map(r=>r.sessions.filter(s=>s.timerId));
+            assert.ok(pair.every(v=>v.length===1 && v[0].durationSeconds>0));
+            assert.equal(pair[0][0].stableId,pair[1][0].stableId);
+            assert.equal(rows[0].totalSeconds,rows[1].totalSeconds);
+            assert.equal((await queryBackend(rows[0].accountId)).filter(r=>r.payload.timerId).length,1);
+            return pair[0][0].durationSeconds;
+          }
+          await a.window.waitForTimeout(500);
+        }
+        throw new Error('No finalized timer on both devices');
+      };
+      const seconds=await check();
+      await Promise.all([a.app.close(),b.app.close()]);
+      [a,b]=await Promise.all([launch(profileA),launch(profileB)]);
+      for (const i of [a,b]) await button(i,'Start Studying').waitFor();
+      await a.window.waitForTimeout(5000);
+      assert.equal(await check(),seconds);
+      console.log('PASS start A, pause B, paused restart B, resume A, concurrent stops, single finalized session and both restarts',seconds);
+      return;
+    }
+    if (process.argv.includes('--recovery-edges')) return await recoveryEdges(a,b,email);
     if (process.argv.includes('--devices-only')) {
       await verifyOfflineAndDevices(a,b,email,password,120);
       return;

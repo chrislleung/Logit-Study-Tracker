@@ -31,11 +31,13 @@ function Resolution({ db, row, run }) {
 }
 
 export default function SyncCenter({ database:db,status,color,onClose }) {
-  const [state,setState] = useState({conflicts:[],deleted:[],pending:0});
+  const [state,setState] = useState({conflicts:[],deleted:[],pending:0,review:[],queue:[]});
   const [message,setMessage] = useState('');
   const [now,setNow] = useState(Date.now);
   useEffect(() => {
     const sub = liveQuery(async () => ({
+      review:await db.workspaceMeta.where('workspaceId').startsWith('review:').toArray(),
+      queue:await db.syncOutbox.where('status').anyOf('pending','retry','expired').toArray(),
       conflicts:await db.syncConflicts.where('status').equals('open').toArray(),
       pending:await db.syncOutbox.where('status').anyOf('pending','retry').count(),
       deleted:(await Promise.all(academic.map(async entity =>
@@ -54,6 +56,12 @@ export default function SyncCenter({ database:db,status,color,onClose }) {
     <h3 style={{color,marginTop:0}}>Sync Center</h3>
     <p>{status} &middot; {state.pending} pending</p>
     {message && <p role="status">{message}</p>}
+    <details><summary>Sync activity ({state.queue.length})</summary>
+      {state.queue.map(op => <p key={op.operationId}>{op.entity} &middot; {op.type} &middot; {op.status} &middot; {op.attempt || 0} retries</p>)}
+    </details>
+    {!!state.review.length && <details><summary>Import review ({state.review.length})</summary>
+      {state.review.map(r => <p key={r.workspaceId}>{r.entity} &middot; {r.reason} &middot; {r.source.name || r.source.stableId}</p>)}
+    </details>}
     <h4>Conflicts ({state.conflicts.length})</h4>
     {state.conflicts.map(row => <Resolution key={row.revision || row.id} db={db} row={row} run={run}/>)}
     <h4>Deleted records ({deleted.length})</h4>

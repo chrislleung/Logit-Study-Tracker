@@ -16,6 +16,8 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
+    "build:detector": "powershell.exe -NoProfile -File scripts/build-detector.ps1",
+    "postbuild": "node scripts/write-auth-config.js",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
     "electron:dev": "concurrently \"cross-env BROWSER=none npm start\" \"wait-on http://localhost:3000 && electron .\"",
@@ -41,7 +43,8 @@
       "buildResources": "assets"
     },
     "extraResources": [
-      "extraResources/**"
+      "extraResources/**",
+      { "from": "dist/native/distraction_detector", "to": "extraResources" }
     ],
     "extraMetadata": {
       "main": "build/main.js"
