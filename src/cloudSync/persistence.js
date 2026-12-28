@@ -5,6 +5,7 @@ import { isCloudEligible } from './classification';
 import { withStableRelationships } from './syncRelations';
 
 const SYNC_TABLE = 'syncOutbox';
+const CLOUD_TABLES = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
 
 function withMetadata(record, entity, id) {
   return {
@@ -19,8 +20,9 @@ export async function writeMutation(database, entity, operation, options = {}) {
   if (!database?.[entity]) throw new Error(`Unknown local entity: ${entity}`);
   const workspace = options.workspace || getActiveWorkspace();
   const shouldQueue = Boolean(workspace?.accountId) && isCloudEligible(entity);
-  const tables = [database[entity]];
-  if (shouldQueue) tables.push(database[SYNC_TABLE]);
+  const tables = shouldQueue
+    ? [...CLOUD_TABLES.map(name => database[name]), database[SYNC_TABLE]]
+    : [database[entity]];
 
   return database.transaction('rw', ...tables, async () => {
     const table = database[entity];
@@ -29,13 +31,17 @@ export async function writeMutation(database, entity, operation, options = {}) {
     let type = operation.type || 'upsert';
 
     if (type === 'add') {
-      const prepared = withMetadata(operation.payload || {}, entity, operation.id);
+      const prepared = { ...(operation.payload || {}), updatedAt: new Date().toISOString(), deletedAt: operation.payload?.deletedAt || null };
       recordId = await table.add(prepared);
       record = await table.get(recordId);
+      if (!record.stableId) {
+        await table.update(recordId, withMetadata(record, entity, recordId));
+        record = await table.get(recordId);
+      }
     } else if (type === 'update') {
       const before = await table.get(operation.id);
       if (!before) throw new Error(`Cannot update missing ${entity} record ${operation.id}`);
-      const prepared = withMetadata({ ...operation.patch }, entity, operation.id);
+      const prepared = withMetadata({ ...before, ...operation.patch }, entity, operation.id);
       await table.update(operation.id, prepared);
       record = await table.get(operation.id);
     } else if (type === 'delete') {
@@ -69,15 +75,16 @@ export async function updateManyRecords(database, changes, options = {}) {
   const workspace = options.workspace || getActiveWorkspace();
   const shouldQueue = Boolean(workspace?.accountId);
   const entities = [...new Set(changes.map(change => change.entity))];
-  const tables = entities.map(entity => database[entity]);
-  if (shouldQueue) tables.push(database[SYNC_TABLE]);
+  const tables = shouldQueue
+    ? [...CLOUD_TABLES.map(name => database[name]), database[SYNC_TABLE]]
+    : entities.map(entity => database[entity]);
   return database.transaction('rw', ...tables, async () => {
     const results = [];
     for (const change of changes) {
       const table = database[change.entity];
       const before = await table.get(change.id);
       if (!before) continue;
-      await table.update(change.id, withMetadata(change.patch, change.entity, change.id));
+      await table.update(change.id, withMetadata({ ...before, ...change.patch }, change.entity, change.id));
       const after = await table.get(change.id);
       results.push(after);
       if (shouldQueue && isCloudEligible(change.entity)) {

@@ -807,7 +807,7 @@ function App() {
       try {
         if(logFormData.id) { await updateRecord(db, 'sessions', logFormData.id, payload); } else { await addRecord(db, 'sessions', payload); }
       } catch (error) {
-        console.error('Could not save study log', error);
+        console.error('Could not save study log', error?.stack || error);
         return showAlert('Could Not Save Log', error?.message || 'The study log could not be saved.');
       }
       setShowLogForm(false); 

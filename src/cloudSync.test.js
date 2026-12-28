@@ -1,4 +1,4 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pullChanges } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, updateRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pullChanges } from './cloudSync';
 
 class MemoryTable {
   constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
@@ -41,14 +41,35 @@ test('active workspace context is explicit and account-scoped', () => {
   expect(getActiveWorkspace()).toMatchObject({ accountId: 'user-a', workspaceId: workspace.workspaceId });
 });
 
-test('account writes use the stable record identity in the durable outbox', async () => {
+test('account writes assign stable identity on add and preserve it across updates', async () => {
   const database = { sessions: new MemoryTable(), syncOutbox: new MemoryTable('operationId'), transaction: async (_mode, ...args) => args.at(-1)() };
   setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test', accountId: 'user-a' }));
   const id = await addRecord(database, 'sessions', { durationSeconds: 120, subject: 'Physics' });
   const row = await database.sessions.get(id);
   expect(row.stableId).toBeTruthy();
+  expect(row.stableId).toBe(`sessions:${id}`);
   expect(database.syncOutbox.rows).toHaveLength(1);
   expect(database.syncOutbox.rows[0].recordId).toBe(row.stableId);
+  await updateRecord(database, 'sessions', id, { durationSeconds: 180 });
+  expect((await database.sessions.get(id)).stableId).toBe(row.stableId);
+  expect(database.syncOutbox.rows[1].recordId).toBe(row.stableId);
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test' }));
+});
+
+test('account session writes include relationship parents in the atomic IndexedDB transaction', async () => {
+  const database = {
+    semesters: new MemoryTable(), subjects: new MemoryTable(), sessions: new MemoryTable(),
+    assessments: new MemoryTable(), gradeEntries: new MemoryTable(), syncOutbox: new MemoryTable('operationId')
+  };
+  Object.entries(database).forEach(([name, table]) => { table.name = name; });
+  let transactionTables = [];
+  database.transaction = async (_mode, ...args) => {
+    transactionTables = args.slice(0, -1).map(table => table.name);
+    return args.at(-1)();
+  };
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test', accountId: 'user-a' }));
+  await addRecord(database, 'sessions', { durationSeconds: 60, subject: 'Physics', semesterId: 1, subjectId: 2 });
+  expect(transactionTables).toEqual(expect.arrayContaining(['semesters', 'subjects', 'sessions', 'syncOutbox']));
   setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test' }));
 });
 

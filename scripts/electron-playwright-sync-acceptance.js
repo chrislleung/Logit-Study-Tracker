@@ -109,6 +109,20 @@ async function signIn(window, email, password) {
   await window.getByRole('button', { name: new RegExp(email) }).waitFor({ timeout: 15000 });
 }
 
+async function addStudyLog(window, hours) {
+  await window.getByText('Tracker', { exact: true }).click();
+  await window.getByRole('button', { name: '+ Add Log' }).click();
+  const modal = window.locator('.modal-overlay:has(input[type="datetime-local"]) .modal-content');
+  await modal.waitFor();
+  const start = new Date(Date.UTC(2026, 5, 1, 10, 0, 0));
+  const end = new Date(start.getTime() + hours * 3600000);
+  const fields = modal.locator('input[type="datetime-local"]');
+  await fields.nth(0).fill(start.toISOString().slice(0, 16));
+  await fields.nth(1).fill(end.toISOString().slice(0, 16));
+  await modal.getByRole('button', { name: 'Save' }).click();
+  await modal.waitFor({ state: 'hidden' });
+}
+
 async function readWorkspace(window) {
   return window.evaluate(async ({ guestDbName }) => {
     const accountId = localStorage.getItem('logit-profile-v1-guest-guest:activeAccountId');
@@ -178,16 +192,23 @@ async function main() {
     await signUp(a.window, email, password);
     await signIn(b.window, email, password);
     const workspaces = await waitForConvergence(a, b, 120 * 3600);
+    await addStudyLog(a.window, 1);
+    const afterA = await waitForConvergence(a, b, 121 * 3600);
+    const addedOnA = afterA[0].sessions.filter(row => !workspaces[0].sessions.some(previous => previous.stableId === row.stableId));
+    if (addedOnA.length !== 1 || addedOnA[0].durationSeconds !== 3600) throw new Error('Device A study log did not persist with a stable identity');
+    await addStudyLog(b.window, 1);
+    const afterB = await waitForConvergence(a, b, 122 * 3600);
+    const stableIds = afterB.map(value => value.sessions.filter(row => !row.deletedAt).map(row => row.stableId).sort().join('|'));
+    if (stableIds[0] !== stableIds[1]) throw new Error('Bidirectional study-log identities did not converge');
     await Promise.all([a.app.close(), b.app.close()]);
     [a, b] = await Promise.all([launch(profileA), launch(profileB)]);
-    const restarted = await waitForConvergence(a, b, 120 * 3600);
+    const restarted = await waitForConvergence(a, b, 122 * 3600);
     const backend = await queryBackend(workspaces[0].accountId);
     const backendSeconds = backend.filter(row => row.entity === 'sessions').reduce((sum, row) => sum + Number(row.payload?.durationSeconds || 0), 0);
-    if (backendSeconds !== 120 * 3600) throw new Error(`Backend total was ${backendSeconds / 3600}h`);
-    if (backend.filter(row => row.entity === 'sessions').length !== 5) throw new Error('Backend session count did not preserve both historical datasets');
-    if (workspaces[0].sessions.length !== 5 || workspaces[1].sessions.length !== 5) throw new Error('Local session count did not converge to five records');
-    if (restarted[0].sessions.length !== 5 || restarted[1].sessions.length !== 5) throw new Error('Restart duplicated or lost local sessions');
-    console.log(JSON.stringify({ ok: true, scenario: 'authenticated-two-instance-migration-restart', email, accountId: workspaces[0].accountId, local: restarted.map(value => ({ totalHours: value.totalSeconds / 3600, sessions: value.sessions.length, pending: value.pending, cursor: value.checkpoint.cursor })), backend: { totalHours: backendSeconds / 3600, records: backend.length } }));
+    if (backendSeconds !== 122 * 3600) throw new Error(`Backend total was ${backendSeconds / 3600}h`);
+    if (backend.filter(row => row.entity === 'sessions').length !== 7) throw new Error('Backend session count did not preserve both historical datasets and two new logs');
+    if (restarted[0].sessions.length !== 7 || restarted[1].sessions.length !== 7) throw new Error('Restart duplicated or lost synchronized study logs');
+    console.log(JSON.stringify({ ok: true, scenario: 'authenticated-two-instance-bidirectional-study-log-save', email, accountId: workspaces[0].accountId, local: restarted.map(value => ({ totalHours: value.totalSeconds / 3600, sessions: value.sessions.length, pending: value.pending, cursor: value.checkpoint.cursor })), backend: { totalHours: backendSeconds / 3600, records: backend.length } }));
   } finally {
     await Promise.all([a?.app.close().catch(() => {}), b?.app.close().catch(() => {})]);
     fs.rmSync(profileA, { recursive: true, force: true });

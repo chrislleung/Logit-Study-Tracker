@@ -21,7 +21,7 @@
 | session security | `public/main.js`, `public/preload.js`, `src/cloudSync/supabaseClient.js`, `App.js`, `scripts/electron-secure-session-smoke.js` | Real Electron process smoke verified encrypted persistence, restart recovery, corruption rejection, and atomic replacement; OAuth, MFA, and full packaged UI verification pending |
 | hosted Auth/OAuth/MFA/Storage | documented boundaries only | Awaiting hosted verification / implementation |
 | account lifecycle and offline unlock | no integrated implementation | Not started |
-| bidirectional synchronization | `src/cloudSync/worker.js`, `supabaseClient.js`, durable checkpoints/outbox | In progress; paginated cursor behavior locally tested, two-renderer convergence and bootstrap race verification pending |
+| bidirectional synchronization | `src/cloudSync/worker.js`, `supabaseClient.js`, `persistence.js`, durable checkpoints/outbox | In progress; authenticated two-renderer UI-created logs synchronized both directions with stable identities and restart recovery; edits/offline/fault matrix pending |
 | shared timers | `src/cloudSync/timers.js` | Implemented protocol foundation; cross-device backend/UI integration pending |
 | duplicate detection | `src/cloudSync/duplicates.js`, tests | Locally verified conservative identity-only behavior; migration integration pending |
 | media transfer | no integrated implementation | Not started |
