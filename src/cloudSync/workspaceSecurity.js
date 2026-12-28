@@ -234,13 +234,23 @@ export async function protectedWrite(database, tables, action) {
   });
 }
 
-export async function backupGuest(database,backup) {
+export async function readWorkspaceBackup(database,id) {
+  if (!['guest-before-import','before-merge','manual-backup'].includes(id)) throw new Error('Unknown backup');
+  const key=unlockedKeys.get(database);
+  if (!key) throw new Error('Unlock before reading a backup');
+  const envelope=await database.workspaceVault.get(id);
+  if (!envelope) throw new Error('No saved backup in this slot');
+  const context=workspaceName(undefined,database.__logitWorkspaceAccountId)+':'+id;
+  return Dexie.waitFor(decryptJson(envelope,key,context));
+}
+
+export async function backupGuest(database,backup,id='guest-before-import') {
   const key=unlockedKeys.get(database);
   if (!key) throw new Error('Unlock before creating a migration backup');
-  const context=workspaceName(undefined,database.__logitWorkspaceAccountId)+':guest-before-import';
-  const envelope=await encryptJson(backup,key,context);
-  await database.workspaceVault.put({id:'guest-before-import',...envelope});
-  const copy=await decryptJson(await database.workspaceVault.get('guest-before-import'),key,context);
+  const context=workspaceName(undefined,database.__logitWorkspaceAccountId)+':'+id;
+  const envelope=await Dexie.waitFor(encryptJson(backup,key,context));
+  await database.workspaceVault.put({id,...envelope});
+  const copy=await readWorkspaceBackup(database,id);
   if (JSON.stringify(copy)!==JSON.stringify(backup)) throw new Error('Migration backup verification failed');
 }
 
@@ -288,6 +298,17 @@ export async function storePrivateAsset(database,id,value) {
     if (!vault || vault.lockedAt || unlockedKeys.get(database)!==key) throw new Error('Workspace is locked');
     const encrypted=await Dexie.waitFor(encryptJson(value,key,context));
     await database.workspaceVault.put({id:'asset:'+id,...encrypted});
+    const persisted=await database.workspaceVault.get('asset:'+id);
+    const copy=await Dexie.waitFor(decryptJson(persisted,key,context));
+    if (JSON.stringify(copy)!==JSON.stringify(value)) throw new Error('Private asset verification failed');
+  });
+}
+
+export async function deletePrivateDocument(database,id) {
+  await database.transaction('rw',database.workspaceVault,async ()=>{
+    const vault=await getVault(database);
+    if (!vault || vault.lockedAt || !unlockedKeys.has(database)) throw new Error('Workspace is locked');
+    await database.workspaceVault.delete('asset:document:'+id);
   });
 }
 

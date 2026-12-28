@@ -1,5 +1,5 @@
 import Dexie from 'dexie';
-import { protectedWrite } from './workspaceSecurity';
+import { backupGuest, protectedWrite, readWorkspaceBackup } from './workspaceSecurity';
 import { getActiveWorkspace } from './context';
 import { createOutboxOperation } from './outbox';
 import { RELATIONS, withStableRelationships } from './syncRelations';
@@ -74,6 +74,20 @@ export function parseWorkspace(text, format = 'json') {
   return {format:'logit-workspace',version:1,entities};
 }
 
+export function saveManualBackup(database) {
+  return protectedWrite(database,[],async ()=>{
+    await backupGuest(database,await exportWorkspace(database),'manual-backup');
+  });
+}
+
+export async function inspectBackup(database,id) {
+  const data=await readWorkspaceBackup(database,id);
+  if (data.version!==1 || !['logit-workspace','logit-pre-migration-backup'].includes(data.format))
+    throw new Error('Unsupported backup');
+  const records=PORTABLE_ENTITIES.reduce((count,name)=>count+data.entities[name].length,0);
+  return {data:{...data,format:'logit-workspace'},records,created:data.exportedAt || data.createdAt};
+}
+
 export async function mergeWorkspace(database, data) {
   if (data?.format !== 'logit-workspace' || data.version !== 1 || !data.entities) throw new Error('Invalid workspace data');
   const workspace = getActiveWorkspace();
@@ -85,15 +99,16 @@ export async function mergeWorkspace(database, data) {
     if (!Array.isArray(sources[name]) || sources[name].length > 100000) throw new Error('Invalid import table');
   }
   return protectedWrite(database,tables,async () => {
+    if (database.__logitWorkspaceAccountId) await backupGuest(database,await exportWorkspace(database),'before-merge');
     for (const entity of PORTABLE_ENTITIES) {
       for (const source of sources[entity]) {
         if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Invalid import row');
         const row = clean(source);
         const stable = row.stableId;
         const existing = typeof stable === 'string' && stable ? await database[entity].where('stableId').equals(stable).first() : null;
-        if (existing) { result.skippedDuplicates++; continue; }
         let reason = '';
         if (!stable || typeof stable !== 'string' || stable.length > 200 || /^\w+:\d+$/.test(stable)) reason = 'Uncertain identity';
+        if (existing && !reason) { result.skippedDuplicates++; continue; }
         if (entity === 'sessions' && (!Number.isFinite(row.durationSeconds) || row.durationSeconds < 0 || !Number.isFinite(Date.parse(row.startTime)))) reason = 'Invalid study session';
         if (row.deletedAt) reason = 'Historical deletion';
         for (const {field,stableField,parent} of RELATIONS[entity] || []) {
@@ -101,7 +116,7 @@ export async function mergeWorkspace(database, data) {
           const candidates = sources[parent].filter(p => p.id === row[field]);
           const key = row[stableField] || (candidates.length === 1 && candidates[0].stableId);
           const match = typeof key === 'string' && key && await database[parent].where('stableId').equals(key).first();
-          if (!match || match.deletedAt) { reason = 'Missing or ambiguous '+parent; break; }
+          if (!match || match.deletedAt || /^\w+:\d+$/.test(key)) { reason = 'Missing or ambiguous '+parent; break; }
           row[field] = match.id;
           delete row[stableField];
         }

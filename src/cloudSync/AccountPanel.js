@@ -1,3 +1,4 @@
+import PrivateDocuments from './PrivateDocuments';
 import AccountSettings from './AccountSettings';
 import { liveQuery } from 'dexie';
 import SyncCenter from './SyncCenter';
@@ -6,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { createSupabaseClient, getSupabaseConfig, loadSession, saveSession, clearSession } from './supabaseClient';
 import { getProfileStorage, setProfileStorage, getRuntimeProfile, workspaceName } from './profile';
 import { migrateGuestWorkspace } from './workspaceMigration';
-import { exportWorkspace, serializeWorkspace, parseWorkspace, mergeWorkspace } from './portability';
+import { inspectBackup, saveManualBackup, exportWorkspace, serializeWorkspace, parseWorkspace, mergeWorkspace } from './portability';
 import { lockWorkspace, enableOfflineUnlock, disableOfflineUnlock, getWorkspaceSecurityStatus } from './workspaceSecurity';
 
 
@@ -21,6 +22,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
   },[database]);
   const indicator = counts.conflicts ? counts.conflicts+' conflict(s)' : counts.pending ? counts.pending+' pending' : status;
   const [settings, setSettings] = useState(false);
+  const [preview,setPreview]=useState(null);
   const [center, setCenter] = useState(false);
   const [open, setOpen] = useState(() => sessionStorage.getItem('logit-switch')==='1');
   const [recent,setRecent]=useState([]);
@@ -208,6 +210,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
     {open && <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', right: 0, top: '42px', zIndex: 1100, width: center || settings ? 'min(430px, 80vw)' : '290px', maxHeight: '70vh', overflowY:'auto', padding: '16px', borderRadius: '8px', background, color: text, border: `1px solid ${color}`, boxShadow: '0 5px 18px rgba(0,0,0,.35)' }}>
       {!session && getProfileStorage('offlineUnlocked') === '1' ? <>
         <strong>Offline workspace</strong>
+        <PrivateDocuments database={database}/>
         <button onClick={lockOffline}>Lock offline workspace</button>
       </> : center && session ? <SyncCenter database={database} status={status} color={color} onClose={() => setCenter(false)} /> : session && settings ?
       <AccountSettings session={session} back={() => setSettings(false)} center={() => setCenter(true)}>
@@ -225,6 +228,35 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <label><input type="checkbox" checked={recent.includes(session.user.email)} onChange={e=>window.logitDesktop.rememberCurrent(e.target.checked).then(setRecent).catch(()=>setMessage('Could not update saved addresses.'))}/> Remember my email on this device</label>
           <p>Anyone using this profile can see remembered addresses. Each sign-in requires authentication.</p>
         </>}
+        <PrivateDocuments database={database}/>
+        <h4>Encrypted local backups</h4>
+        <p>Study records only. Saving replaces the manual copy on this device. Each import or restore also saves the previous workspace.</p>
+        <button disabled={busy} onClick={async ()=>{
+          setBusy(true);setPreview(null);
+          try {await saveManualBackup(database);setMessage('Backup saved and verified.');}
+          catch {setMessage('Backup failed. Previous copy retained.');}
+          finally {setBusy(false);}
+        }}>Save manual backup</button>
+        {Object.entries({'manual-backup':'Manual backup','before-merge':'Before last import','guest-before-import':'Original guest records'}).map(([id,title])=>
+          <button key={id} disabled={busy} onClick={async ()=>{
+            setBusy(true);setMessage('');setPreview(null);
+            try {setPreview({...await inspectBackup(database,id),title});}
+            catch(error){setMessage(error.message);}
+            finally {setBusy(false);}
+          }}>Preview {title}</button>)}
+        {preview && <div>
+          <p>{preview.title} &middot; {preview.records} records saved {new Date(preview.created).toLocaleString()}. Only missing records will be added and synced. Existing records and deletions stay unchanged.</p>
+          <button disabled={busy} onClick={async ()=>{
+            setBusy(true);
+            try {
+              const result=await mergeWorkspace(database,preview.data);
+              setMessage('Restored '+result.inserted+' records. Preserved '+result.skippedDuplicates+' existing. Retained '+result.review+' for review.');
+              setPreview(null);
+            } catch(error){setMessage(error.message);}
+            finally {setBusy(false);}
+          }}>Merge backup</button>
+          <button disabled={busy} onClick={()=>setPreview(null)}>Cancel restore</button>
+        </div>}
         <h4>Data portability</h4>
         <p>These plaintext exports include academic data. Store them privately.</p>
         <button onClick={()=>downloadExport('json')}>Export JSON</button>
