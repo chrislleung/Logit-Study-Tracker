@@ -26,6 +26,7 @@
     "electron:dev": "concurrently \"cross-env BROWSER=none npm start\" \"wait-on http://localhost:3000 && electron .\"",
     "electron:build": "npm run build && electron-builder -w",
     "test:electron-security": "node scripts/electron-secure-session-smoke.js",
+    "test:electron-workspace-security": "npm run build && node scripts/electron-playwright-workspace-security.js",
     "test:electron-playwright": "npm run build && node scripts/electron-playwright-launch-smoke.js",
     "test:electron-two-instance": "npm run build && node scripts/electron-playwright-two-instance-smoke.js",
     "test:electron-sync-acceptance": "npm run build && node scripts/electron-playwright-sync-acceptance.js"

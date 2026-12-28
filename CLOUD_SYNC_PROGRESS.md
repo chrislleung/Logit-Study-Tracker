@@ -18,7 +18,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Supabase schema/RLS/RPC | Locally verified | CLI 3.8.0 + Docker; migration reset; synthetic two-user RPC/RLS check passed |
 | Device/account lifecycle foundations | Implemented | Forward migration `202612270003_lifecycle_and_cleanup.sql`; UI and scheduled hosted cleanup pending |
 | Authentication/session persistence | In progress | Real Electron child-process smoke test verifies encrypted persistence, restart recovery, corruption rejection, and atomic replacement; PKCE, MFA, provider verification, and packaged UI verification pending |
-| Account switching/offline unlock | In progress | Account-specific DB naming, guest migration, encrypted workspace vault, OS-backed account key IPC, account/workspace-bound AES-GCM, encrypted crash-recovery snapshots, stale-open plaintext cleanup, and lock/unlock UI are implemented; Electron profile ciphertext inspection, account-switch isolation, and offline relock acceptance remain pending |
+| Account switching/offline unlock | In progress | Account-specific DB naming, guest migration, encrypted workspace vault, OS-backed account key IPC, account/workspace-bound AES-GCM, encrypted crash-recovery snapshots, stale-open plaintext cleanup, and lock/unlock UI are implemented; isolated Electron acceptance verifies ciphertext inspection, locked-table clearing, offline unlock/relock, wrong credentials, tamper rejection, crash recovery, and account isolation; private media/backups and full authenticated profile acceptance remain pending |
 | Bidirectional synchronization worker | In progress | Real REST RPC push, stable relationship-aware journal pull, retry state, pending-operation conflict persistence with idempotent open-conflict updates, durable cursor advancement, and 5s worker integrated; authenticated UI-created logs now synchronize A→B and B→A with identity/relationship checks; edit/offline/conflict matrix pending |
 | Shared timers | Not started | Protocol and UI pending |
 | Timer/duplicate protocol foundations | Implemented | `src/cloudSync/timers.js`, `duplicates.js`; backend/UI integration pending |
@@ -30,7 +30,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 
 ## Current verification
 
-* Current automated tests: 32 passed across 3 suites with `npm.cmd test -- --watchAll=false --runInBand`, including AES-GCM tamper/context-binding, offline-key account/PIN rejection, durable conflict resolution, and local tombstone restoration tests.
+* Current automated tests: 32 passed across 3 suites with `npm.cmd test -- --watchAll=false --runInBand`, including AES-GCM tamper/context-binding, offline-key account/PIN rejection, durable conflict resolution, and local tombstone restoration tests. Electron workspace-security acceptance, secure-session, and two-instance profile-isolation smokes also passed.
 * Production React build: passed.
 * Local Supabase CLI: 3.8.0; Docker stack started; migration reset passed.
 * Synthetic local backend smoke: authenticated RPC accepted, owner read returned one row, second-account read returned zero rows, direct REST insert was denied.
@@ -48,7 +48,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 8. **Remaining backend infrastructure — in progress.** Files: `supabase/migrations`, RLS/RPC, lifecycle/cleanup jobs. Acceptance: deletion recovery, cleanup, telemetry/entitlement/future collaboration foundations, adversarial RLS. Verified: local migration/RPC/RLS smoke. Next: tombstone recovery RPC and cleanup tests.
 9. **Release verification — pending.** Files: scripts, packaging config, deployment docs. Acceptance: browser-context/engine fault injection, dependency audit, packaged Windows runtime, hosted staging, rollback. Verified: production build and local Electron smoke. Next: package verification after sync fault matrix.
 
-**Next actionable task:** build the dedicated Electron profile acceptance for ciphertext inspection, crash recovery, offline unlock/relock, and account isolation; then implement tombstone recovery/restore UX and 30-day cleanup coverage.
+**Next actionable task:** integrate the durable conflict resolver and tombstone restoration into the user-facing Sync Center/recovery UI, then run authenticated two-instance conflict and server-authoritative restore acceptance against local Supabase.
 
 ## Release blockers
 

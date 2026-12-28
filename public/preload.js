@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // Minimal allowlist: renderer code can request video actions and encrypted
 // session operations only. It cannot access Node, filesystem, or Electron internals.
 contextBridge.exposeInMainWorld('logitDesktop', {
+  testMode: process.env.LOGIT_ELECTRON_TEST_BUILD === '1',
   openVideoWindow: customVideoUrl => ipcRenderer.send('open-video-window', customVideoUrl || null),
   closeVideoWindow: () => ipcRenderer.send('close-video-window'),
   loadAuthSession: () => ipcRenderer.invoke('auth-session-load'),
