@@ -44,7 +44,10 @@
     },
     "extraResources": [
       "extraResources/**",
-      { "from": "dist/native/distraction_detector", "to": "extraResources" }
+      {
+        "from": "dist/native/distraction_detector",
+        "to": "extraResources"
+      }
     ],
     "extraMetadata": {
       "main": "build/main.js"
@@ -93,5 +96,9 @@
     "playwright": "^1.66.1",
     "react-scripts": "5.0.1",
     "wait-on": "^9.0.3"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "websocket-driver": "0.8.3"
   }
 }

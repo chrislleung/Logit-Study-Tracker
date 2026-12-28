@@ -104,6 +104,24 @@ privateHandler('auth-session-save', async session => {
 privateHandler('google-start', link => desktopAuth.start(link === true));
 privateHandler('google-cancel', () => desktopAuth.cancel());
 privateHandler('google-poll', () => desktopAuth.poll());
+// Remember only addresses the user explicitly selects. Never cache a second session.
+const recentPath = () => path.join(app.getPath('userData'),'recent-accounts.bin');
+function recentAccounts() {
+  if (!fs.existsSync(recentPath())) return [];
+  return JSON.parse(safeStorage.decryptString(fs.readFileSync(recentPath())));
+}
+privateHandler('recent-accounts', recentAccounts);
+privateHandler('remember-current', remember => {
+  const email = readSecureSession()?.user?.email;
+  if (!email) throw new Error('Sign in first');
+  const addresses = recentAccounts().filter(item=>item!==email);
+  if (remember===true) addresses.unshift(email);
+  const tmp=recentPath()+'.tmp';
+  fs.writeFileSync(tmp,safeStorage.encryptString(JSON.stringify(addresses.slice(0,8))),{mode:0o600});
+  fs.renameSync(tmp,recentPath());
+  return addresses.slice(0,8);
+});
+privateHandler('forget-accounts', () => fs.rmSync(recentPath(),{force:true}));
 privateHandler('auth-session-clear', clearSecureSession);
 privateHandler('workspace-key-load', loadWorkspaceKey);
 privateHandler('workspace-key-save', saveWorkspaceKey);

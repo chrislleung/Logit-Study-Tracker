@@ -383,6 +383,38 @@ async function main() {
     await signIn(b.window, email, password);
     const workspaces = await waitForConvergence(a, b, 120 * 3600);
     console.log('Migration converged');
+    if (process.argv.includes('--switch')) {
+      const assert=require('node:assert/strict');
+      const page=a.window;
+      const click=name=>page.getByRole('button',{name,exact:true}).click();
+      const account=address=>page.getByRole('button',{name:new RegExp('Account: '+address)});
+      const change='Sign out and switch or add account';
+      await account(email).click();
+      await click('Account settings');
+      await page.getByLabel('Remember my email on this device').check();
+      await click('Back');
+      await click(change);
+      await page.getByText('Previously used accounts').waitFor();
+      const second='second-'+email;
+      await click('Create account');
+      await page.getByLabel('Email',{exact:true}).fill(second);
+      await page.getByLabel('Password',{exact:true}).fill(password);
+      await page.getByRole('button',{name:'Create account'}).last().click();
+      await account(second).click();
+      const other=await readWorkspace(page);
+      assert.notEqual(other.accountId,workspaces[0].accountId);
+      assert.equal(other.sessions.length,0);
+      assert.equal(other.syncOutbox.length,0);
+      await click(change);
+      await click(email);
+      assert.equal(await page.getByLabel('Email',{exact:true}).inputValue(),email);
+      await page.getByLabel('Password',{exact:true}).fill(password);
+      await page.getByRole('button',{name:'Sign in',exact:true}).last().click();
+      await account(email).waitFor();
+      await waitForConvergence(a,b,432000);
+      console.log('PASS second account empty, remembered email requires fresh sign-in, first account restored');
+      return;
+    }
     if (process.argv.includes('--offline-timers')) {
       const button=(i,name)=>i.window.getByRole('button',{name,exact:true});
       const both=async fn=>Promise.all([a,b].map(fn));

@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('logitDesktop', {
   pollGoogle: () => ipcRenderer.invoke('google-poll'),
   loadAuthSession: () => ipcRenderer.invoke('auth-session-load'),
   saveAuthSession: session => ipcRenderer.invoke('auth-session-save', session),
+  recentAccounts: () => ipcRenderer.invoke('recent-accounts'),
+  rememberCurrent: enabled => ipcRenderer.invoke('remember-current',enabled === true),
+  forgetAccounts: () => ipcRenderer.invoke('forget-accounts'),
   clearAuthSession: () => ipcRenderer.invoke('auth-session-clear'),
   loadWorkspaceKey: accountId => ipcRenderer.invoke('workspace-key-load', accountId),
   saveWorkspaceKey: (accountId, encodedKey) => ipcRenderer.invoke('workspace-key-save', accountId, encodedKey)

@@ -22,7 +22,12 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
   const indicator = counts.conflicts ? counts.conflicts+' conflict(s)' : counts.pending ? counts.pending+' pending' : status;
   const [settings, setSettings] = useState(false);
   const [center, setCenter] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => sessionStorage.getItem('logit-switch')==='1');
+  const [recent,setRecent]=useState([]);
+  useEffect(()=>{
+    sessionStorage.removeItem('logit-switch');
+    window.logitDesktop?.recentAccounts?.().then(setRecent).catch(()=>setMessage('Could not open saved addresses.'));
+  },[]);
   const [mode, setMode] = useState('sign-in');
   const [email, setEmail] = useState('');
   const [code,setCode] = useState('');
@@ -45,10 +50,17 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
   const finish = async (nextSession) => {
     const userId = nextSession.user?.id || nextSession.user_id;
     if (!userId) throw new Error('Supabase did not return a user identity');
+    if (session && session.user.id!==userId) throw new Error('Sign out before changing accounts.');
     const savedSession = { ...nextSession, workspaceId: workspaceName(getRuntimeProfile(), userId) };
     await saveSession(savedSession);
     if (!session) {
-      try { await migrateGuestWorkspace(database,getRuntimeProfile(),userId); }
+      try {
+        const owner = getProfileStorage('guestMigrationOwner');
+        if (!owner || owner===userId) {
+          await migrateGuestWorkspace(database,getRuntimeProfile(),userId);
+          setProfileStorage('guestMigrationOwner',userId);
+        }
+      }
       catch (error) { await clearSession(); throw error; }
     }
 
@@ -130,7 +142,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
     } catch (error) {setMessage(error.message);} finally {setBusy(false);}
   };
 
-  const signOut = async () => {
+  const signOut = async (switching=false) => {
     const accountId = session?.user?.id || session?.user_id;
     await window.logitDesktop?.cancelGoogle?.();
     setBusy(true);
@@ -141,6 +153,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
       if (lockResult.offlineUnlockEnabled) setProfileStorage('lastLockedAccountId', accountId, getRuntimeProfile(), null);
     }
     await clearSession();
+    if (switching) sessionStorage.setItem('logit-switch','1');
 
     setProfileStorage('offlineUnlocked','');
     setProfileStorage('activeAccountId', '', getRuntimeProfile(), null);
@@ -207,6 +220,11 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <small style={{ display: 'block', marginTop: '5px', opacity: 0.75 }}>Academic payloads are encrypted. Lookup keys remain on disk. offline unlock never creates a cloud session.</small>
         </div>
         {window.logitDesktop?.startGoogle && !session.user.identities?.some(i=>i.provider==='google') && <button disabled={google} onClick={() => googleStart(true)}>Link Google account</button>}
+        {window.logitDesktop?.rememberCurrent && <>
+          <h4>Privacy</h4>
+          <label><input type="checkbox" checked={recent.includes(session.user.email)} onChange={e=>window.logitDesktop.rememberCurrent(e.target.checked).then(setRecent).catch(()=>setMessage('Could not update saved addresses.'))}/> Remember my email on this device</label>
+          <p>Anyone using this profile can see remembered addresses. Each sign-in requires authentication.</p>
+        </>}
         <h4>Data portability</h4>
         <p>These plaintext exports include academic data. Store them privately.</p>
         <button onClick={()=>downloadExport('json')}>Export JSON</button>
@@ -219,8 +237,13 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
         <button style={{width:'100%',padding:8,marginBottom:8}} onClick={() => setSettings(true)}>Account settings</button>
         <button style={{width:'100%',padding:8,marginBottom:12}} onClick={() => setCenter(true)}>Sync Center &middot; {indicator}</button>
 
-        <button disabled={busy} onClick={() => signOut().catch(error => { setMessage(error.message); setBusy(false); })} style={{ width: '100%', padding: '8px' }}>Sign out on this device</button>
+        <button disabled={busy || google} onClick={() => signOut(true).catch(error=>{setMessage(error.message);setBusy(false);})}>Sign out and switch or add account</button>
+        <button disabled={busy || google} onClick={() => signOut().catch(error => { setMessage(error.message); setBusy(false); })} style={{ width: '100%', padding: '8px' }}>Sign out on this device</button>
       </> : <>
+        {!step && recent.length>0 && <section><strong>Previously used accounts</strong>
+          {recent.map(address=><button key={address} onClick={()=>{setEmail(address);setPassword('');setMode('sign-in');}}>{address}</button>)}
+          <button onClick={()=>window.logitDesktop.forgetAccounts().then(()=>setRecent([])).catch(()=>setMessage('Unable to forget addresses.'))}>Forget all addresses</button>
+        </section>}
         {lockedAccountId && <div style={{ borderBottom: `1px solid ${text}`, paddingBottom: '10px', marginBottom: '10px' }}>
           <strong>Offline workspace</strong>
           <p style={{ fontSize: '0.8rem', opacity: 0.8 }}>Unlock the last account locally. This does not sign in to cloud services.</p>
@@ -239,7 +262,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <button disabled={busy || google} type="submit">{busy?'Working...':step?step.type==='password'?'Save new password':'Verify code':mode==='sign-up'?'Create account':mode==='sign-in'?'Sign in':'Send email code'}</button>
           {step && <button type="button" onClick={()=>{setStep(null);setCode('');setPassword('');setMessage('');}}>Cancel</button>}
         </form>
-        <p style={{ fontSize: '0.8rem', opacity: 0.8 }}>Connecting an account uploads eligible structured study data after local migration.</p>
+        <p style={{ fontSize: '0.8rem', opacity: 0.8 }}>{getProfileStorage('guestMigrationOwner') ? 'Additional accounts start separately. Use export and import to copy guest records.' : 'Connecting an account uploads eligible structured study data after local migration.'}</p>
         <div style={{ borderTop: `1px solid ${text}`, paddingTop: '8px', marginTop: '8px' }}>
           <strong>Data portability</strong>
           <div style={{ display: 'flex', gap: '5px', marginTop: '6px' }}><button onClick={() => downloadExport('json')}>Export JSON</button><button onClick={() => downloadExport('csv')}>Export CSV</button></div>
