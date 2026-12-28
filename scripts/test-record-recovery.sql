@@ -9,6 +9,8 @@ declare
 begin
   insert into auth.users(id) values(uid);
   perform set_config('request.jwt.claim.sub',uid::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',uid,'session_id',gen_random_uuid())::text,true);
+  perform public.logit_register_device('ignored','test','test',1);
   select * into result from public.logit_apply_mutation(op,'sessions','test','{"tag":"synthetic"}',null,'2000-01-01');
   assert result.accepted and result.record_version = 1;
   select deleted_at into deleted from public.logit_records where user_id=uid;

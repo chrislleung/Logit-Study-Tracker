@@ -22,3 +22,17 @@ Get-Content -Raw scripts/test-record-recovery.sql | docker exec -i supabase_db_l
 ```
 
 The transaction creates a synthetic identity, exercises the RPC and purger, then rolls back. Migration 004 requires pg_cron and registers logit-expire-records. Check cron.job_run_details for failures and monitor backlog before staging.
+
+## Session-bound device verification
+
+Apply migration 005 with the same local migration command. It requires a signed session_id claim. After it is applied, older clients without device registration cannot sync. Upgrade clients together before staging. Verify local access using synthetic users only.
+
+```powershell
+$config = npx.cmd --offline --yes supabase@3.8.0 status -o json | ConvertFrom-Json
+if ($config.API_URL -ne 'http://127.0.0.1:54321') { throw 'Local stack required' }
+$env:REACT_APP_SUPABASE_URL = $config.API_URL
+$env:REACT_APP_SUPABASE_ANON_KEY = $config.ANON_KEY
+node scripts/test-device-sessions.js
+```
+
+This test creates local sessions and checks that another user cannot revoke them. It needs no service-role key. Keep local verification builds separate from release packages.
