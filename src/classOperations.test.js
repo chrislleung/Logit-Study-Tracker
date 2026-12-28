@@ -12,7 +12,7 @@ class MemoryTable {
 }
 
 function memoryDb({subjects = [], sessions = [], assessments = [], gradeEntries = []} = {}) {
-  const database = { subjects: new MemoryTable(subjects), sessions: new MemoryTable(sessions), assessments: new MemoryTable(assessments), gradeEntries: new MemoryTable(gradeEntries) };
+  const database = { semesters: new MemoryTable([{id:10, stableId:'term-10'}]), subjects: new MemoryTable(subjects), sessions: new MemoryTable(sessions), assessments: new MemoryTable(assessments), gradeEntries: new MemoryTable(gradeEntries) };
   database.transaction = async (_mode, ...args) => {
     const work = args.pop();
     const snapshots = Object.values(database).filter(value => value instanceof MemoryTable).map(table => [table, table.rows.map(row => ({...row}))]);

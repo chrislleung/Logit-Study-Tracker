@@ -17,6 +17,7 @@ delete env.ELECTRON_RUN_AS_NODE;
 async function launch() {
   mark('launching');
     const app = await electron.launch({ executablePath: electronPath, args: [`--user-data-dir=${profileRoot}`, '--disable-gpu', '--in-process-gpu', '--no-sandbox', root, '--logit-test-build'], env, timeout: 15000 });
+  if (!await app.evaluate(({app},expected) => app.getPath('userData') === expected,profileRoot)) throw new Error('Unexpected workspace profile');
   const window = await app.firstWindow({ timeout: 15000 });
   await window.waitForLoadState('domcontentloaded');
   await window.waitForFunction(() => Boolean(window.__logitWorkspaceSecurityTest), null, { timeout: 10000 });
@@ -37,6 +38,7 @@ async function main() {
     await call(instance.window, 'seed', accountA, [{ id: 1, stableId: 'session-sentinel', durationSeconds: 600, subject: sentinel, updatedAt: new Date().toISOString(), deletedAt: null }]);
     await call(instance.window, 'enableOffline', accountA, pin);
     await call(instance.window, 'snapshot', accountA);
+    if (!await call(instance.window,'failSnapshot',accountA)) throw new Error('Snapshot failure did not roll back record and outbox');
     mark('inspect-open');
     const open = await call(instance.window, 'inspect', accountA);
     if (!open.vault?.ciphertext || open.vault.ciphertext.includes(sentinel) || !open.sessions.some(row => row.subject === sentinel)) throw new Error('Open workspace snapshot inspection failed');
@@ -76,7 +78,7 @@ async function main() {
     }, accountA);
     if (!tamperRejected) throw new Error('Corrupted vault was accepted');
 
-    console.log(JSON.stringify({ ok: true, isolatedProfile: true, encryptedAtRest: true, lockedTablesCleared: true, offlineUnlock: true, wrongCredentialRejected: true, accountIsolation: true, crashRecovery: true, tamperRejected: true }));
+    console.log(JSON.stringify({ ok: true, isolatedProfile: true, snapshotRollback:true, encryptedAtRest: true, lockedTablesCleared: true, offlineUnlock: true, wrongCredentialRejected: true, accountIsolation: true, crashRecovery: true, tamperRejected: true }));
   } finally {
     await instance?.app.close().catch(() => {});
     fs.rmSync(profileRoot, { recursive: true, force: true });

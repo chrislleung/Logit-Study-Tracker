@@ -72,6 +72,12 @@ export async function migrateGuestWorkspace(source, profile, accountId, { onBack
   const target = openWorkspaceDatabase(profile, accountId);
   await target.open();
   try {
+    // First connection only. Locked tables are empty by design and are
+    // repopulated from the vault. Never stage a fresh import into those tables.
+    if (await target.workspaceVault.get('workspace-vault')) {
+      target.close();
+      return { migrated: [], existingWorkspace: true };
+    }
     const sourceRows = Object.fromEntries(await Promise.all(MIGRATION_ORDER.map(async entity => [entity, await source[entity].toArray()])));
     const backup = createMigrationBackup(sourceRows);
     if (onBackup) await onBackup(backup);
@@ -102,6 +108,7 @@ export async function migrateGuestWorkspace(source, profile, accountId, { onBack
             workspaceId,
             entity,
             recordId: stableId,
+            type: migratedRecord.deletedAt ? 'delete' : 'upsert',
             payload: syncPayload
           }));
           targetIds[entity].set(stableId, id);

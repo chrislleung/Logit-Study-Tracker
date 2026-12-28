@@ -1,13 +1,15 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, updateRecord, deleteRecord, restoreRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pullChanges, resolveStoredConflict } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, updateRecord, deleteRecord, restoreRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pushPending, pullChanges, resolveStoredConflict } from './cloudSync';
 
 class MemoryTable {
   constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
   async add(row) { const value = { ...row }; if (value[this.key] == null && this.key === 'id') value.id = this.nextId++; this.rows.push(value); return value[this.key]; }
-  async put(row) { const value = { ...row }; const existing = this.rows.find(item => item[this.key] === value[this.key]); if (existing) Object.assign(existing, value); else this.rows.push(value); return value[this.key]; }
+  async put(row) { const value = { ...row }; const existing = this.rows.find(item => item[this.key] === value[this.key]); if (existing) this.rows[this.rows.indexOf(existing)] = value; else this.rows.push(value); return value[this.key]; }
   async get(id) { return this.rows.find(row => row[this.key] === id); }
   async update(id, patch) { const row = await this.get(id); if (row) Object.assign(row, patch); }
   async delete(id) { this.rows = this.rows.filter(row => row[this.key] !== id); }
-  where(index) { return { equals: value => { const matches = () => this.rows.filter(row => row[index] === value); return { first: async () => matches()[0], toArray: async () => matches(), filter: predicate => ({ first: async () => matches().filter(predicate)[0], toArray: async () => matches().filter(predicate) }) }; } }; }
+  where(index) { return {
+    anyOf: (...statuses) => ({sortBy: async key => this.rows.filter(row => statuses.includes(row[index])).sort((a,b) => a[key].localeCompare(b[key]))}),
+    equals: value => { const matches = () => this.rows.filter(row => row[index] === value); return { first: async () => matches()[0], toArray: async () => matches(), filter: predicate => ({ first: async () => matches().filter(predicate)[0], toArray: async () => matches().filter(predicate) }) }; } }; }
 }
 
 test('classifies existing records and never treats auth as cloud data', () => {
@@ -190,4 +192,96 @@ test('local deletion retains a tombstone and restoration requeues the live recor
   expect((await database.sessions.get(id)).deletedAt).toBeNull();
   expect(database.syncOutbox.rows.at(-1).payload.deletedAt).toBeNull();
   setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test' }));
+});
+
+test('restore rejects expiration, missing parents and repeat attempts', async () => {
+  const db = { sessions:new MemoryTable(), subjects:new MemoryTable(), syncOutbox:new MemoryTable('operationId'),
+    transaction:async (_mode,...args) => args.at(-1)() };
+  await db.sessions.add({ id:1,stableId:'s',subjectId:2,deletedAt:new Date(Date.now()-30*86400000).toISOString() });
+  await expect(restoreRecord(db,'sessions',1)).rejects.toThrow(/expired/);
+  await db.sessions.update(1,{deletedAt:new Date().toISOString()});
+  await expect(restoreRecord(db,'sessions',1)).rejects.toThrow(/parent/);
+  await db.subjects.add({id:2,stableId:'c'});
+  await restoreRecord(db,'sessions',1);
+  await expect(restoreRecord(db,'sessions',1)).rejects.toThrow(/unavailable/);
+});
+
+test('base versions stay local and structured comparisons ignore object property order', () => {
+  const payload = {name:'edited',_sync:{version:7,payload:{name:'before'}}};
+  const op = createOutboxOperation({workspaceId:'w',entity:'subjects',recordId:'c',payload});
+  expect(op.payload).toEqual({name:'edited'});
+  expect(op.baseVersion).toBe(7);
+  expect(op.basePayload).toEqual({name:'before'});
+  expect(detectFieldConflicts({weights:{a:1,b:2}}, {weights:{b:2,a:1}}, {weights:{a:3,b:2}})).toEqual([]);
+});
+
+test('conflict choices cannot overwrite a newer displayed revision', async () => {
+  const db = { sessions:new MemoryTable(),syncConflicts:new MemoryTable(),syncOutbox:new MemoryTable('operationId'),
+    transaction:async (_mode,...args) => args.at(-1)() };
+  await db.syncConflicts.add({id:1,status:'open',revision:'second',remotePayload:{name:'newer'}});
+  await expect(resolveStoredConflict(db,1,{revision:'first',choices:{}})).rejects.toThrow(/Review/);
+  expect(db.syncOutbox.rows).toHaveLength(0);
+});
+
+function recoveryDatabase() {
+  return {
+    semesters:new MemoryTable(), subjects:new MemoryTable(), sessions:new MemoryTable(),
+    assessments:new MemoryTable(), gradeEntries:new MemoryTable(), syncCheckpoints:new MemoryTable('workspaceId'),
+    syncOutbox:new MemoryTable('operationId'), syncConflicts:new MemoryTable(),
+    transaction:async (_mode,...args) => args.at(-1)()
+  };
+}
+
+test('rejected restore from a slow clock hides expired content before scheduled cleanup', async () => {
+  const db = recoveryDatabase();
+  const workspaceId = 'w';
+  await db.sessions.add({id:1,stableId:'s',subject:'private',deletedAt:null});
+  await db.syncOutbox.add(createOutboxOperation({workspaceId,entity:'sessions',recordId:'s',type:'restore',baseVersion:3,payload:{subject:'private'}}));
+  const client = {
+    applyMutation:async () => [{accepted:false,record_version:3}],
+    getRecord:async () => ({payload:{subject:'private'},version:3,deleted_at:new Date().toISOString()})
+  };
+  await pushPending(db,{workspaceId},client);
+  expect(await db.sessions.get(1)).toMatchObject({_expired:true,stableId:'s'});
+  expect((await db.sessions.get(1)).subject).toBeUndefined();
+  expect(db.syncOutbox.rows[0].status).toBe('expired');
+  await expect(restoreRecord(db,'sessions',1)).rejects.toThrow(/expired/);
+});
+
+test('assignment recovery uses the local parent id and sends its stable identity', async () => {
+  const db = recoveryDatabase();
+  const workspace = createWorkspaceDescriptor({profile:'test',accountId:'a'});
+  const deletedAt = new Date().toISOString();
+  await db.semesters.add({id:4,stableId:'semester'});
+  await db.subjects.add({id:10,stableId:'course',semesterId:4,deletedAt,_sync:{version:2}});
+  await db.assessments.add({id:7,subjectId:10,stableId:'assignment',deletedAt,_sync:{version:4}});
+  await expect(restoreRecord(db,'assessments',7,{workspace})).rejects.toThrow(/parent/);
+  await restoreRecord(db,'subjects',10,{workspace});
+  await restoreRecord(db,'assessments',7,{workspace});
+  expect(db.syncOutbox.rows[0]).toMatchObject({type:'restore',baseVersion:2,payload:{semesterStableId:'semester'}});
+  expect(db.syncOutbox.rows[1]).toMatchObject({type:'restore',baseVersion:4,payload:{subjectStableId:'course'}});
+});
+
+test('a remote deletion racing an edit needs a decision and another edit invalidates the old choice', async () => {
+  const db = recoveryDatabase();
+  const workspaceId = 'w';
+  const base = {stableId:'s',tag:'old',deletedAt:null};
+  const local = {...base,tag:'new',_sync:{version:1,payload:base}};
+  await db.sessions.add({...local,id:1});
+  await db.syncOutbox.add(createOutboxOperation({workspaceId,entity:'sessions',recordId:'s',payload:local}));
+  const client = {
+    pullJournal:async () => [{revision:2,entity:'sessions',record_id:'s'}],
+    getRecord:async () => ({payload:base,version:2,deleted_at:new Date().toISOString()})
+  };
+  await pullChanges(db,{workspaceId},client);
+  const row = db.syncConflicts.rows[0];
+  expect(row.fields.map(field => field.field)).toEqual(['deletedAt']);
+  const revision = row.revision;
+  await pullChanges(db,{workspaceId},client);
+  expect(db.syncConflicts.rows[0].revision).toBe(revision);
+  client.getRecord = async () => ({payload:{...base,tag:'other'},version:3,deleted_at:null});
+  await pullChanges(db,{workspaceId},client);
+  expect(db.syncConflicts.rows).toHaveLength(1);
+  await expect(resolveStoredConflict(db,row.id,{revision,choices:{deletedAt:{choice:'local'}}})).rejects.toThrow(/Review/);
+  expect((await db.sessions.get(1)).tag).toBe('new');
 });

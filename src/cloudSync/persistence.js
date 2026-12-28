@@ -1,9 +1,9 @@
 import { createOutboxOperation } from './outbox';
-import { ensureStableId } from './ids';
+import { createStableId, ensureStableId } from './ids';
 import { getActiveWorkspace } from './context';
 import { isCloudEligible } from './classification';
 import { withStableRelationships } from './syncRelations';
-import { persistWorkspaceSnapshot } from './workspaceSecurity';
+import { protectedWrite } from './workspaceSecurity';
 
 const SYNC_TABLE = 'syncOutbox';
 const CLOUD_TABLES = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
@@ -23,9 +23,9 @@ export async function writeMutation(database, entity, operation, options = {}) {
   const shouldQueue = Boolean(workspace?.accountId) && isCloudEligible(entity);
   const tables = shouldQueue
     ? [...CLOUD_TABLES.map(name => database[name]), database[SYNC_TABLE]]
-    : [database[entity]];
+    : operation.restore ? CLOUD_TABLES.map(name => database[name]).filter(Boolean) : [database[entity]];
 
-  const result = await database.transaction('rw', ...tables, async () => {
+  const result = await protectedWrite(database, tables, async () => {
     const table = database[entity];
     let recordId = operation.id;
     let record;
@@ -33,6 +33,7 @@ export async function writeMutation(database, entity, operation, options = {}) {
 
     if (type === 'add') {
       const prepared = { ...(operation.payload || {}), updatedAt: new Date().toISOString(), deletedAt: operation.payload?.deletedAt || null };
+      if (shouldQueue && !prepared.stableId && globalThis.crypto?.randomUUID) prepared.stableId = createStableId();
       recordId = await table.add(prepared);
       record = await table.get(recordId);
       if (!record.stableId) {
@@ -42,6 +43,14 @@ export async function writeMutation(database, entity, operation, options = {}) {
     } else if (type === 'update') {
       const before = await table.get(operation.id);
       if (!before) throw new Error(`Cannot update missing ${entity} record ${operation.id}`);
+      if (operation.restore) {
+        if (!before.deletedAt || !canRestore(before)) throw new Error('Recovery period expired or already restored');
+        for (const [field, parent] of [['semesterId','semesters'], ['subjectId','subjects']]) {
+          if (before[field] == null) continue;
+          const row = await database[parent].get(before[field]);
+          if (!row || row.deletedAt) throw new Error('Restore the parent semester or class first');
+        }
+      }
       const prepared = withMetadata({ ...before, ...operation.patch }, entity, operation.id);
       await table.update(operation.id, prepared);
       record = await table.get(operation.id);
@@ -62,14 +71,13 @@ export async function writeMutation(database, entity, operation, options = {}) {
         workspaceId: workspace.workspaceId,
         entity,
         recordId: String(record?.stableId || recordId),
-        type: type === 'delete' ? 'delete' : 'upsert',
+        type: operation.restore ? 'restore' : type === 'delete' ? 'delete' : 'upsert',
         payload: type === 'delete' ? { ...syncPayload, deletedAt: new Date().toISOString() } : syncPayload,
         baseVersion: operation.baseVersion || null
       }));
     }
     return recordId;
   });
-  await persistWorkspaceSnapshot(database);
   return result;
 }
 
@@ -77,10 +85,12 @@ export const addRecord = (database, entity, payload, options) => writeMutation(d
 export const updateRecord = (database, entity, id, patch, options) => writeMutation(database, entity, { type: 'update', id, patch }, options);
 export const deleteRecord = (database, entity, id, options) => writeMutation(database, entity, { type: 'delete', id }, options);
 
+export const recoveryDeadline = row => Date.parse(row.deletedAt) + 30 * 86400000;
+export const canRestore = row => !!row.deletedAt && recoveryDeadline(row) > Date.now() && !row._expired;
 export const restoreRecord = async (database, entity, id, options = {}) => {
   const record = await database[entity].get(id);
   if (!record || !record.deletedAt) throw new Error('Deleted record is unavailable for restoration');
-  return writeMutation(database, entity, { type: 'update', id, patch: { deletedAt: null } }, options);
+  return writeMutation(database, entity, { type: 'update', restore: true, id, patch: { deletedAt: null } }, options);
 };
 
 export async function updateManyRecords(database, changes, options = {}) {
@@ -90,7 +100,7 @@ export async function updateManyRecords(database, changes, options = {}) {
   const tables = shouldQueue
     ? [...CLOUD_TABLES.map(name => database[name]), database[SYNC_TABLE]]
     : entities.map(entity => database[entity]);
-  const result = await database.transaction('rw', ...tables, async () => {
+  const result = await protectedWrite(database, tables, async () => {
     const results = [];
     for (const change of changes) {
       const table = database[change.entity];
@@ -112,6 +122,5 @@ export async function updateManyRecords(database, changes, options = {}) {
     }
     return results;
   });
-  await persistWorkspaceSnapshot(database);
   return result;
 }

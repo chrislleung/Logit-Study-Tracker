@@ -1,9 +1,15 @@
+import { setActiveWorkspace } from './cloudSync/context';
+import { createWorkspaceDescriptor } from './cloudSync/workspace';
+import { getRuntimeProfile } from './cloudSync/profile';
+import { db } from './db';
+import { loadSession } from './cloudSync/supabaseClient';
+import { getProfileStorage, setProfileStorage, workspaceName } from './cloudSync/profile';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
 import { openWorkspaceDatabase } from './cloudSync/workspaceMigration';
-import { initializeWorkspaceEncryption, unlockWorkspace, lockWorkspace, enableOfflineUnlock, disableOfflineUnlock, persistWorkspaceSnapshot, getWorkspaceSecurityStatus } from './cloudSync/workspaceSecurity';
+import { protectedWrite, initializeWorkspaceEncryption, unlockWorkspace, lockWorkspace, enableOfflineUnlock, disableOfflineUnlock, persistWorkspaceSnapshot, getWorkspaceSecurityStatus } from './cloudSync/workspaceSecurity';
 
 // --- CHANGE THIS IMPORT ---
 import { HashRouter as Router } from 'react-router-dom'; 
@@ -30,6 +36,20 @@ if (window.logitDesktop?.testMode) {
       await unlockWorkspace(database, accountId);
       return getWorkspaceSecurityStatus(database);
     },
+    async failSnapshot(accountId) {
+      const database = await getDatabase(accountId);
+      try {
+        await protectedWrite(database,[],async () => {
+          // IndexedDB accepts BigInt but the JSON vault cannot serialize it.
+          await database.sessions.add({ stableId:'rollback', durationSeconds:window.BigInt(42) });
+          await database.syncOutbox.add({ operationId:'rollback', status:'pending' });
+        });
+      } catch (error) {
+        return /BigInt/i.test(error.message) && !await database.syncOutbox.get('rollback')
+          && !await database.sessions.where('stableId').equals('rollback').first();
+      }
+      return false;
+    },
     async snapshot(accountId) { return persistWorkspaceSnapshot(await getDatabase(accountId)); },
     async inspect(accountId) {
       const database = await getDatabase(accountId);
@@ -46,7 +66,7 @@ if (window.logitDesktop?.testMode) {
     async unlock(accountId, pin) { return unlockWorkspace(await getDatabase(accountId), accountId, pin); },
     async recover(accountId, pin) {
       const database = await getDatabase(accountId);
-      await initializeWorkspaceEncryption(database, accountId);
+      await initializeWorkspaceEncryption(database, accountId, pin);
       return unlockWorkspace(database, accountId, pin);
     },
     async close(accountId) { const database = opened.get(accountId); if (database) { database.close(); opened.delete(accountId); } }
@@ -54,10 +74,61 @@ if (window.logitDesktop?.testMode) {
 }
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(
+function OfflineGate({ account }) {
+  const [error,setError] = React.useState('');
+  const [busy,setBusy] = React.useState(false);
+  const submit = async event => {
+    event.preventDefault();
+    const pin = event.currentTarget.elements.pin.value;
+    setBusy(true);
+    try {
+      await unlockWorkspace(db,account,pin);
+      renderApp();
+    } catch {
+      setError('Unable to unlock. Check your credential and try again.');
+      setTimeout(() => setBusy(false),2000);
+    }
+  };
+  return <form onSubmit={submit} style={{margin:'15vh auto',maxWidth:360}}>
+    <h2>Unlock offline workspace</h2>
+    <input aria-label="Offline unlock credential" name="pin" type="password" required minLength={8}/>
+    <button disabled={busy}>Unlock</button>
+    <button type="button" onClick={() => {
+      setProfileStorage('activeAccountId','');
+      setProfileStorage('offlineUnlocked','');
+      window.location.reload();
+    }}>Return to guest</button>
+    <p role="status">{error}</p>
+  </form>;
+}
+
+async function mount() {
+  const account = getProfileStorage('activeAccountId');
+  if (account) {
+    const session = await loadSession();
+    if (session?.user?.id === account && session.workspaceId === workspaceName(undefined, account)) {
+      await initializeWorkspaceEncryption(db,account);
+      await unlockWorkspace(db,account);
+    } else if (!session && getProfileStorage('offlineUnlocked') === '1') {
+      root.render(<OfflineGate account={account}/>);
+      return;
+    } else {
+      setProfileStorage('activeAccountId','');
+      window.location.reload();
+      return;
+    }
+  }
+  renderApp();
+}
+function renderApp() {
+  setActiveWorkspace(createWorkspaceDescriptor({ profile:getRuntimeProfile(), accountId:getProfileStorage('activeAccountId') }));
+  root.render(
   <React.StrictMode>
     <Router>
       <App />
     </Router>
   </React.StrictMode>
 );
+
+}
+mount().catch(() => root.render(<p>Workspace locked. Recovery failed. Your saved vault was retained.</p>));

@@ -1,5 +1,7 @@
+import Dexie from 'dexie';
 import { workspaceName } from './profile';
 
+const unlockedKeys = new WeakMap();
 const VAULT_KEY = 'workspace-vault';
 export const WORKSPACE_DATA_TABLES = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries', 'syncOutbox', 'syncCheckpoints', 'syncConflicts', 'workspaceMeta'];
 function encodeText(value) {
@@ -132,14 +134,16 @@ export function isWorkspaceLocked(database) {
   return database.__logitWorkspaceLocked === true;
 }
 
-export async function initializeWorkspaceEncryption(database, accountId) {
+export async function initializeWorkspaceEncryption(database, accountId, pin = null) {
   if (!accountId) throw new Error('An account identity is required to initialize workspace encryption');
   let rawKey = await loadWrappedKey(accountId);
+  let vault = await getVault(database);
+  if (!rawKey && pin && vault?.offlineWrap) rawKey = await unwrapWorkspaceKey(vault.offlineWrap, pin, accountId);
   if (!rawKey) {
+    if (vault) throw new Error('Existing workspace key unavailable');
     rawKey = randomBytes(32);
     await saveWrappedKey(accountId, rawKey);
   }
-  let vault = await getVault(database);
   if (!vault) {
     const payload = await readRows(database);
     const workspaceId = workspaceName(undefined, accountId);
@@ -147,6 +151,8 @@ export async function initializeWorkspaceEncryption(database, accountId) {
     vault = { workspaceId, version: 1, ...encrypted, offlineWrap: null, lockedAt: null, runtimeState: 'open', schemaVersion: 5 };
     await putVault(database, vault);
   } else if (vault.runtimeState === 'open') {
+    if (vault.workspaceId !== workspaceName(undefined, accountId)) throw new Error('Workspace mismatch');
+    await decryptJson(vault, rawKey, vault.workspaceId);
     // A previous renderer may have terminated without running sign-out or
     // page-unload cleanup. The encrypted snapshot is authoritative for
     // recovery; never expose the stale plaintext tables in that case.
@@ -168,7 +174,9 @@ export async function unlockWorkspace(database, accountId, pin = null) {
   let rawKey = await loadWrappedKey(accountId);
   if (!rawKey && pin && vault.offlineWrap) rawKey = await unwrapWorkspaceKey(vault.offlineWrap, pin, accountId);
   if (!rawKey) throw new Error('Workspace is locked; authenticate or provide the configured offline unlock credential');
-  if (!vault.lockedAt) {
+  if (vault.workspaceId !== workspaceName(undefined, accountId)) throw new Error('Workspace mismatch');
+  if (!vault.lockedAt && !pin) {
+    unlockedKeys.set(database,rawKey);
     await putVault(database, { ...vault, runtimeState: 'open', runtimeSessionId: runtimeSessionId() });
     database.__logitWorkspaceLocked = false;
     database.__logitWorkspaceAccountId = accountId;
@@ -177,41 +185,50 @@ export async function unlockWorkspace(database, accountId, pin = null) {
   const rows = await decryptJson(vault, rawKey, vault.workspaceId);
   await database.transaction('rw', ...WORKSPACE_DATA_TABLES.map(name => database[name]), async () => writeRows(database, rows));
   await putVault(database, { ...vault, lockedAt: null, runtimeState: 'open', runtimeSessionId: runtimeSessionId() });
+  unlockedKeys.set(database,rawKey);
   database.__logitWorkspaceLocked = false;
   database.__logitWorkspaceAccountId = accountId;
   return { unlocked: true, offlineUnlockEnabled: Boolean(vault.offlineWrap) };
 }
 
 export async function lockWorkspace(database, accountId, { disableOfflineUnlock = false, pin = null } = {}) {
-  if (!accountId) throw new Error('An account identity is required to lock a workspace');
+  if (!accountId || database.__logitWorkspaceAccountId !== accountId) throw new Error('Workspace account mismatch');
   const existing = await getVault(database);
-  const rawKey = (await loadWrappedKey(accountId)) || (pin && existing?.offlineWrap ? await unwrapWorkspaceKey(existing.offlineWrap, pin, accountId) : null);
+  const rawKey = unlockedKeys.get(database) || (await loadWrappedKey(accountId)) || (pin && existing?.offlineWrap ? await unwrapWorkspaceKey(existing.offlineWrap, pin, accountId) : null);
   if (!rawKey) throw new Error('Workspace key is unavailable; refusing to transform workspace data');
-  const payload = await readRows(database);
-  const workspaceId = workspaceName(undefined, accountId);
-  const encrypted = await encryptJson(payload, rawKey, workspaceId);
   await database.transaction('rw', database.workspaceVault, ...WORKSPACE_DATA_TABLES.map(name => database[name]), async () => {
+    const payload = await readRows(database);
+    const encrypted = await Dexie.waitFor(encryptJson(payload, rawKey, workspaceName(undefined, accountId)));
     await putVault(database, { ...(existing || {}), workspaceId: workspaceName(undefined, accountId), version: 1, ...encrypted, offlineWrap: disableOfflineUnlock ? null : existing?.offlineWrap || null, lockedAt: new Date().toISOString(), runtimeState: 'closed', schemaVersion: 5 });
     for (const tableName of WORKSPACE_DATA_TABLES) await database[tableName].clear();
   });
+  unlockedKeys.delete(database);
   database.__logitWorkspaceLocked = true;
   return { locked: true, offlineUnlockEnabled: Boolean(!disableOfflineUnlock && existing?.offlineWrap) };
 }
 
-// Keep an authenticated encrypted recovery point while the renderer is open.
-// This does not claim physical erasure of IndexedDB history; it ensures a
-// stale renderer cannot be treated as an authoritative plaintext source after
-// an unexpected termination.
+// Keep Web Crypto inside the Dexie commit boundary. A failed snapshot aborts
+// the academic write, its queue changes and any cursor advancement together.
+export async function protectedWrite(database, tables, action) {
+  const account = database.__logitWorkspaceAccountId;
+  if (isWorkspaceLocked(database)) throw new Error('Workspace is locked');
+  if (!account) return database.transaction('rw', ...tables, action);
+  const key = unlockedKeys.get(database) || await loadWrappedKey(account);
+  if (!key) throw new Error('Workspace key unavailable');
+  return database.transaction('rw', database.workspaceVault, ...WORKSPACE_DATA_TABLES.map(name => database[name]), async () => {
+    const vault = await getVault(database);
+    if (!vault || vault.lockedAt || vault.workspaceId !== workspaceName(undefined, account)) throw new Error('Workspace is locked');
+    const result = await action();
+    const rows = await readRows(database);
+    const encrypted = await Dexie.waitFor(encryptJson(rows, key, vault.workspaceId));
+    await putVault(database, { ...vault, ...encrypted, runtimeState: 'open' });
+    return result;
+  });
+}
+
 export async function persistWorkspaceSnapshot(database) {
   if (isWorkspaceLocked(database) || !database.__logitWorkspaceAccountId) return false;
-  const existing = await getVault(database);
-  if (!existing) return false;
-  const rawKey = await loadWrappedKey(database.__logitWorkspaceAccountId);
-  if (!rawKey) return false;
-  const payload = await readRows(database);
-  const encrypted = await encryptJson(payload, rawKey, existing.workspaceId);
-  await putVault(database, { ...existing, ...encrypted, runtimeState: 'open' });
-  return true;
+  return protectedWrite(database, [], async () => true);
 }
 
 export async function enableOfflineUnlock(database, accountId, pin) {
@@ -219,13 +236,15 @@ export async function enableOfflineUnlock(database, accountId, pin) {
   if (!rawKey) throw new Error('Authenticate before enabling offline unlock');
   const vault = await getVault(database);
   if (!vault) throw new Error('Workspace encryption has not been initialized');
-  await putVault(database, { ...vault, offlineWrap: await wrapWorkspaceKey(rawKey, pin, accountId) });
+  const offlineWrap = await wrapWorkspaceKey(rawKey, pin, accountId);
+  // Only patch the wrap. A snapshot may have committed during key derivation.
+  if (!await database.workspaceVault.update(VAULT_KEY, { offlineWrap })) throw new Error('Workspace vault unavailable');
   return { enabled: true };
 }
 
 export async function disableOfflineUnlock(database, accountId) {
   const vault = await getVault(database);
-  if (vault) await putVault(database, { ...vault, offlineWrap: null });
+  if (vault && vault.workspaceId === workspaceName(undefined,accountId)) await database.workspaceVault.update(VAULT_KEY,{offlineWrap:null});
   return { enabled: false };
 }
 

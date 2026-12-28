@@ -44,7 +44,27 @@ export function createSupabaseClient(config = getSupabaseConfig()) {
       return request(config, `${AUTH_PATH}/recover`, { method: 'POST', body: JSON.stringify({ email }) });
     },
     async signOut(accessToken) {
-      return request(config, `${AUTH_PATH}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } });
+      return request(config, `${AUTH_PATH}/logout?scope=local`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } });
+    },
+    async registerDevice(session) {
+      return request(config, REST_PATH+'/rpc/logit_register_device', {
+        method:'POST', headers:{Authorization:'Bearer '+session.access_token},
+        body:JSON.stringify({p_device_key:'session',p_name:'Logit desktop',p_platform:navigator.platform || 'unknown'})
+      });
+    },
+    async deviceActive(session) {
+      return request(config, REST_PATH+'/rpc/logit_device_active', {
+        method:'POST', headers:{Authorization:'Bearer '+session.access_token}, body:'{}'
+      });
+    },
+    async devices(session) {
+      return request(config, REST_PATH+'/logit_devices?select=id,name,platform,last_seen_at,revoked_at&order=last_seen_at.desc',
+        {headers:{Authorization:'Bearer '+session.access_token}});
+    },
+    async revokeDevice(session,id) {
+      return request(config, REST_PATH+'/rpc/logit_revoke_device', {
+        method:'POST', headers:{Authorization:'Bearer '+session.access_token}, body:JSON.stringify({p_device_id:id})
+      });
     },
     async applyMutation(session, operation) {
       return request(config, `${REST_PATH}/rpc/logit_apply_mutation`, {
@@ -53,7 +73,7 @@ export function createSupabaseClient(config = getSupabaseConfig()) {
           p_operation_id: operation.operationId,
           p_entity: operation.entity,
           p_record_id: operation.recordId,
-          p_payload: operation.payload || {},
+          p_payload: operation.type === 'restore' ? { ...operation.payload, _restore: true } : operation.payload || {},
           p_base_version: operation.baseVersion,
           p_deleted_at: operation.type === 'delete' ? new Date().toISOString() : null
         })

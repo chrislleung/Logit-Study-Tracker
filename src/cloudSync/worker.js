@@ -1,105 +1,150 @@
 import { createSupabaseClient } from './supabaseClient';
-import { markOperationFailed } from './outbox';
-import { resolveStableRelationships } from './syncRelations';
-import { persistWorkspaceSnapshot } from './workspaceSecurity';
+import { markOperationFailed, createOutboxOperation } from './outbox';
+import { resolveStableRelationships, withStableRelationships } from './syncRelations';
+import { protectedWrite } from './workspaceSecurity';
+import { academic, syncTables, resolveRecord } from './conflicts';
+import { createStableId } from './ids';
 
-const ENTITIES = new Set(['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries']);
+const queued = op => ['pending','retry'].includes(op.status);
+const write = (db, fn) => protectedWrite(db, syncTables(db), fn);
+const operations = async (db, entity, id) => (await db.syncOutbox.where('recordId').equals(id).toArray())
+  .filter(op => (!op.entity || op.entity === entity) && (queued(op) || op.status === 'conflict'))
+  .sort((a,b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
 
-async function recordOpenConflict(database, conflict) {
-  const existing = await database.syncConflicts
-    .where('recordId').equals(conflict.recordId)
-    .filter(row => row.workspaceId === conflict.workspaceId && row.entity === conflict.entity && row.status === 'open')
-    .first();
-  if (existing) {
-    await database.syncConflicts.update(existing.id, {
-      localPayload: conflict.localPayload,
-      remotePayload: conflict.remotePayload,
-      serverVersion: conflict.serverVersion,
-      updatedAt: new Date().toISOString()
-    });
-    return existing.id;
+async function reconcile(db, workspaceId, entity, recordId, remote, rejected = false) {
+  const table = db[entity];
+  const local = await table.where('stableId').equals(recordId).first();
+  const pending = await operations(db,entity,recordId);
+  if (local?._sync?.version > remote.version || (local?._sync?.version === remote.version && !pending.length && local.deletedAt === remote.deleted_at)) return false;
+  const payload = await resolveStableRelationships(db,entity,{ ...remote.payload, stableId:recordId,
+    updatedAt:remote.updated_at, deletedAt:remote.deleted_at || null });
+  delete payload._sync;
+  const shadow = { version:remote.version, payload };
+  // A matching-version restore rejected by the server has crossed its deadline,
+  // even if this device clock is behind and cron has not yet stripped content.
+  const expired = remote.deleted_at && (!Object.keys(remote.payload).length ||
+    (rejected && pending.some(op => op.type === 'restore' && op.baseVersion === remote.version)));
+  const open = await db.syncConflicts.where('recordId').equals(recordId)
+    .filter(c => c.entity === entity && c.workspaceId === workspaceId && c.status === 'open').first();
+  // Re-reading the version already seen on push must not reset an in-progress choice.
+  if (open?.serverVersion === remote.version && open?.revision && !expired &&
+      pending.every(op => op.status === 'conflict')) return false;
+  if (pending.length && !expired) {
+    const first = pending[0];
+    if (first.baseVersion === remote.version && !open && (!payload.deletedAt || first.type === 'restore')) return false;
+    const base = open?.basePayload || first.basePayload || {};
+    const { merged, conflicts } = resolveRecord(base, local, payload);
+    if (conflicts.length || open || !first.basePayload) {
+      const fields = conflicts.length ? conflicts : Object.keys(local || {}).filter(k =>
+        !['id','stableId','_sync','updatedAt'].includes(k) && local[k] !== payload[k])
+        .map(field => ({field,local:local[field],remote:payload[field]}));
+      const conflict = { workspaceId,entity,recordId,localPayload:local,remotePayload:payload,basePayload:base,
+        fields,serverVersion:remote.version,status:'open',revision:createStableId(),updatedAt:new Date().toISOString() };
+      if (open) await db.syncConflicts.update(open.id,conflict);
+      else await db.syncConflicts.add({ ...conflict, createdAt:conflict.updatedAt });
+      for (const op of pending) await db.syncOutbox.update(op.operationId,{status:'conflict'});
+      return false;
+    }
+    for (const op of pending) await db.syncOutbox.update(op.operationId,{status:'superseded'});
+    if (!payload.deletedAt) {
+      const row = { ...merged, id:local.id, _sync:shadow };
+      await table.put(row);
+      await db.syncOutbox.add(createOutboxOperation({ workspaceId,entity,recordId,
+        payload:await withStableRelationships(db,entity,row) }));
+      return true;
+    }
   }
-  return database.syncConflicts.add(conflict);
+  if (expired) {
+    const history = await db.syncOutbox.where('recordId').equals(recordId).toArray();
+    for (const op of history.filter(item => item.entity === entity)) {
+      // Keep outstanding edits available for review, never re-upload them automatically.
+      if (queued(op) || op.status === 'conflict') await db.syncOutbox.update(op.operationId,{status:'expired'});
+      else await db.syncOutbox.update(op.operationId,{payload:{},basePayload:null});
+    }
+    if (open) await db.syncConflicts.update(open.id,{status:'expired'});
+    const marker = {stableId:recordId,deletedAt:remote.deleted_at,updatedAt:remote.updated_at,_expired:true};
+    const row = {...marker,_sync:{version:remote.version,payload:marker}};
+    if (local) await table.put({...row,id:local.id});
+    else await table.add(row);
+    return true;
+  }
+  const row = { ...payload, _sync:shadow };
+  if (local) await table.put({ ...row,id:local.id });
+  else await table.add(row);
+  return true;
 }
 
-export async function pushPending(database, session, client = createSupabaseClient()) {
-  if (!client || !session) return { pushed: 0 };
-  const pending = await database.syncOutbox.where('status').anyOf('pending', 'retry').sortBy('createdAt');
+export async function pushPending(db, session, client = createSupabaseClient()) {
+  if (!client || !session) return { pushed:0 };
+  const pending = await db.syncOutbox.where('status').anyOf('pending','retry').sortBy('createdAt');
   let pushed = 0;
-  for (const operation of pending) {
+  for (const item of pending) {
+    const op = await db.syncOutbox.get(item.operationId);
+    if (!queued(op)) continue;
+    const { workspaceId,entity,recordId,operationId } = op;
+    if (workspaceId !== session.workspaceId) throw new Error('Wrong workspace');
     try {
-      const result = await client.applyMutation(session, operation);
+      const result = await client.applyMutation(session,op);
       const outcome = Array.isArray(result) ? result[0] : result;
-      if (outcome?.accepted === false) {
-        await recordOpenConflict(database, { workspaceId: operation.workspaceId, entity: operation.entity, recordId: operation.recordId, localPayload: operation.payload, serverVersion: outcome.record_version, status: 'open', createdAt: new Date().toISOString() });
-        await database.syncOutbox.update(operation.operationId, { status: 'conflict', updatedAt: new Date().toISOString() });
+      if (!outcome?.accepted) {
+        const remote = await client.getRecord(session,entity,recordId);
+        if (!remote) throw new Error('Missing remote record');
+        await write(db, () => reconcile(db,workspaceId,entity,recordId,remote,true));
         continue;
       }
-      await database.syncOutbox.update(operation.operationId, { status: 'complete', serverRevision: outcome?.journal_revision || null, updatedAt: new Date().toISOString() });
-      pushed += 1;
+      await write(db,async () => {
+        const table = db[entity];
+        const local = await table.where('stableId').equals(recordId).first();
+        const payload = await resolveStableRelationships(db,entity,op.payload);
+        const version = outcome.record_version;
+        await db.syncOutbox.update(operationId,{status:'complete',serverRevision:outcome.journal_revision});
+        if (local) await table.update(local.id,{ _sync:{version,payload} });
+        // Advance only subsequent edits made on this device.
+        for (const next of await operations(db,entity,recordId)) {
+          if (queued(next)) await db.syncOutbox.update(next.operationId,{baseVersion:version,basePayload:payload});
+        }
+      });
+      pushed++;
     } catch (error) {
-      await database.syncOutbox.update(operation.operationId, markOperationFailed(operation));
+      if (!db.__logitWorkspaceLocked) await db.syncOutbox.update(operationId,markOperationFailed(op));
       throw error;
     }
   }
   return { pushed };
 }
 
-export async function pullChanges(database, session, client = createSupabaseClient()) {
-  if (!client || !session) return { pulled: 0 };
-  const workspaceId = session.workspaceId;
-  const checkpoint = await database.syncCheckpoints.get(workspaceId) || { workspaceId, cursor: null, bootstrapComplete: false };
-  if (!workspaceId) throw new Error('Sync session is missing workspaceId');
+export async function pullChanges(db,session,client = createSupabaseClient()) {
+  if (!client || !session) return { pulled:0 };
+  const { workspaceId } = session;
+  if (!workspaceId) throw new Error('Missing workspace');
+  const checkpoint = await db.syncCheckpoints.get(workspaceId) || { workspaceId,cursor:null };
   let pulled = 0;
-  let pages = 0;
-  do {
-    const journal = await client.pullJournal(session, checkpoint.cursor, 100);
+  for (let page=0; page<1000; page++) {
+    const journal = await client.pullJournal(session,checkpoint.cursor,100);
     if (!journal?.length) break;
-    let pagePulled = 0;
-    await database.transaction('rw', database.semesters, database.subjects, database.sessions, database.assessments, database.gradeEntries, database.syncCheckpoints, database.syncOutbox, database.syncConflicts, async () => {
-      for (const change of journal) {
-        // The cursor advances for every journal row, including unsupported or
-        // already-purged records. Otherwise one bad row pins every later sync.
-        checkpoint.cursor = change.revision;
-        if (!ENTITIES.has(change.entity)) continue;
-        const remote = await client.getRecord(session, change.entity, change.record_id);
-        if (!remote) continue;
-        const payload = await resolveStableRelationships(database, change.entity, { ...remote.payload, stableId: change.record_id, updatedAt: remote.updated_at, deletedAt: remote.deleted_at });
-        const table = database[change.entity];
-        const local = await table.where('stableId').equals(change.record_id).first();
-        const pending = await database.syncOutbox.where('recordId').equals(change.record_id).toArray();
-        const unresolved = pending.find(operation => operation.status === 'pending' || operation.status === 'retry');
-        if (unresolved) {
-          await recordOpenConflict(database, {
-            workspaceId,
-            entity: change.entity,
-            recordId: change.record_id,
-            localPayload: unresolved.payload,
-            remotePayload: payload,
-            serverVersion: change.version || remote.version || null,
-            status: 'open',
-            createdAt: new Date().toISOString()
-          });
-          continue;
-        }
-        if (local) await table.update(local.id, payload);
-        else await table.add(payload);
-        pagePulled += 1;
+    // Fetch outside IndexedDB. Network waits can auto-commit a Dexie transaction.
+    const changes = [];
+    for (const {entity,record_id:id} of journal) {
+      if (!academic.includes(entity)) continue;
+      const remote = await client.getRecord(session,entity,id);
+      if (remote) changes.push({entity,id,remote});
+    }
+    pulled += await write(db,async () => {
+      let applied = 0;
+      for (const {entity,id,remote} of changes) {
+        if (await reconcile(db,workspaceId,entity,id,remote)) applied++;
       }
-      checkpoint.bootstrapComplete = true;
-      checkpoint.updatedAt = new Date().toISOString();
-      await database.syncCheckpoints.put(checkpoint);
+      checkpoint.cursor = journal.at(-1).revision;
+      await db.syncCheckpoints.put({ ...checkpoint,bootstrapComplete:true,updatedAt:new Date().toISOString() });
+      return applied;
     });
-    pulled += pagePulled;
-    pages += 1;
     if (journal.length < 100) break;
-  } while (pages < 1000);
-  return { pulled, cursor: checkpoint.cursor };
+  }
+  return { pulled,cursor:checkpoint.cursor };
 }
 
-export async function synchronize(database, session, client) {
-  const pushed = await pushPending(database, session, client);
-  const pulled = await pullChanges(database, session, client);
-  await persistWorkspaceSnapshot(database);
-  return { ...pushed, ...pulled };
+export async function synchronize(db,session,client) {
+  const pushed = await pushPending(db,session,client);
+  const pulled = await pullChanges(db,session,client);
+  return { ...pushed,...pulled };
 }

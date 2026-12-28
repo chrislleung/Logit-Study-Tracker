@@ -1,3 +1,5 @@
+import { protectedWrite } from './cloudSync/workspaceSecurity';
+import { withStableRelationships } from './cloudSync/syncRelations';
 import { createOutboxOperation } from './cloudSync/outbox';
 import { createStableId, ensureStableId } from './cloudSync/ids';
 import { getActiveWorkspace } from './cloudSync/context';
@@ -9,7 +11,7 @@ const shouldQueue = database => Boolean(database.syncOutbox && getActiveWorkspac
 const withMetadata = (entity, record) => ({ ...record, stableId: ensureStableId(record, entity, record.id), updatedAt: new Date().toISOString(), deletedAt: record.deletedAt || null });
 const queue = async (database, entity, record) => {
   if (!shouldQueue(database)) return;
-  await database.syncOutbox.add(createOutboxOperation({ workspaceId: getActiveWorkspace().workspaceId, entity, recordId: String(record.stableId || record.id), payload: record }));
+  await database.syncOutbox.add(createOutboxOperation({ workspaceId: getActiveWorkspace().workspaceId, entity, recordId: String(record.stableId || record.id), payload: await withStableRelationships(database, entity, record) }));
 };
 const queueSessions = async (database, collection) => {
   if (!shouldQueue(database) || !collection?.toArray) return;
@@ -44,8 +46,8 @@ export async function createClass(database, semesterId, name) {
   const validation = validateUniqueClassName(subjects, semesterId, name);
   if (!validation.valid) throw new Error(validation.error);
   const tables = [database.subjects];
-  if (shouldQueue(database)) tables.push(database.syncOutbox);
-  return database.transaction('rw', ...tables, async () => {
+  if (shouldQueue(database)) tables.push(database.syncOutbox, database.semesters);
+  return protectedWrite(database, tables, async () => {
     const record = withMetadata('subjects', { name: validation.name, semesterId, stableId: createStableId() });
     const id = await database.subjects.add(record);
     await queue(database, 'subjects', { ...record, id });
@@ -69,8 +71,8 @@ export async function applyClassOperation(database, options) {
   if (!['rename', 'move', 'duplicate'].includes(operation)) throw new Error('Unsupported class operation.');
 
   const tables = [database.subjects, database.sessions];
-  if (shouldQueue(database)) tables.push(database.syncOutbox);
-  return database.transaction('rw', ...tables, async () => {
+  if (shouldQueue(database)) tables.push(database.syncOutbox, database.semesters);
+  return protectedWrite(database, tables, async () => {
     const [source, subjects] = await Promise.all([database.subjects.get(subjectId), database.subjects.toArray()]);
     if (!source) throw new Error('The class no longer exists.');
     const targetSemesterId = operation === 'rename' ? source.semesterId : destinationSemesterId;
@@ -100,7 +102,7 @@ export async function applyClassOperation(database, options) {
 
     if (operation === 'duplicate') {
       const copy = { ...source, name: incomingValidation.name, semesterId: targetSemesterId };
-      delete copy.id;
+      delete copy.id; delete copy._sync;
       const copyRecord = withMetadata('subjects', { ...copy, stableId: createStableId() });
       const newId = await database.subjects.add(copyRecord);
       await queue(database, 'subjects', { ...copyRecord, id: newId });

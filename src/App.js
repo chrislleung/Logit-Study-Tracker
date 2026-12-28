@@ -15,7 +15,7 @@ import { synchronize } from './cloudSync/worker';
 import { createWorkspaceDescriptor } from './cloudSync/workspace';
 import { getRuntimeProfile, getProfileStorage } from './cloudSync/profile';
 import { setActiveWorkspace } from './cloudSync/context';
-import { initializeWorkspaceEncryption, unlockWorkspace } from './cloudSync/workspaceSecurity';
+import { liveQuery } from 'dexie';
 
 const OptimizedImage = React.memo(({ src, size, side, spacing }) => {
     if (!src) return <div style={{width: `${size}px`}}></div>; 
@@ -504,7 +504,20 @@ function App() {
 
   // Initial database load only; fetchSemesters intentionally uses the initial selection state.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { fetchSemesters(); }, []);
+  useEffect(() => {
+    const subscription = liveQuery(() => db.semesters.toArray()).subscribe(rows => {
+      const visible = rows.filter(row => !row.deletedAt);
+      setSemesters(visible);
+      setActiveSemesterId(old => old == null ? visible.find(row => !row.archived)?.id ?? null : old);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    if (!activeSemesterId) return;
+    const subscription = liveQuery(() => db.sessions.where('semesterId').equals(activeSemesterId).toArray())
+      .subscribe(rows => setSessions(rows.filter(row => !row.deletedAt).sort((a,b) => new Date(b.startTime) - new Date(a.startTime))));
+    return () => subscription.unsubscribe();
+  }, [activeSemesterId]);
   useEffect(() => { isStudyingRef.current = isStudying; }, [isStudying]);
   useEffect(() => { startTimeRef.current = startTime; }, [startTime]);
   useEffect(() => { selectedSubjectRef.current = selectedSubject; }, [selectedSubject]);
@@ -621,6 +634,8 @@ function App() {
   useEffect(() => {
     let stopped = false;
     let interval;
+    const stop = () => { stopped = true; clearInterval(interval); };
+    window.addEventListener('logit-sign-out',stop);
     const start = async () => {
       let session = await loadSession();
       const client = createSupabaseClient();
@@ -635,8 +650,7 @@ function App() {
       if (!client || stopped) return;
       const accountId = session.user?.id || session.user_id;
       if (!accountId) throw new Error('Authentication session is missing its account identity');
-      try { await initializeWorkspaceEncryption(db, accountId); await unlockWorkspace(db, accountId); }
-      catch { if (!stopped) setSyncStatus('locked'); return; }
+      if (accountId !== getProfileStorage('activeAccountId')) return;
       setActiveWorkspace(createWorkspaceDescriptor({ profile: getRuntimeProfile(), accountId }));
       const expiresSoon = session.expires_at && session.expires_at * 1000 < Date.now() + 60_000;
       if (expiresSoon && session.refresh_token) {
@@ -644,18 +658,40 @@ function App() {
           const refreshed = await client.refreshSession(session.refresh_token);
           const nextSession = refreshed.session || refreshed;
           session = { ...nextSession, workspaceId: session.workspaceId };
+          if (stopped) return;
           await saveSession(session);
         } catch { if (!stopped) setSyncStatus('reauthenticate'); return; }
       }
+      if (stopped) return;
+      let busy = false;
       const run = async () => {
-        try { setSyncStatus('syncing'); await synchronize(db, session, client); if (!stopped) setSyncStatus('synced'); }
-        catch { if (!stopped) setSyncStatus('retrying'); }
+        if (busy || stopped) return;
+        busy = true;
+        try {
+          setSyncStatus('syncing');
+          if (!db.registeredDevice || Date.now() - db.registeredDevice.seen > 60000) {
+            const id = await client.registerDevice(session);
+            db.registeredDevice = {id,seen:Date.now()};
+          } else if (!await client.deviceActive(session)) {
+            throw Object.assign(new Error('Device revoked'), {status:403});
+          }
+          if (stopped) return;
+          await synchronize(db, session, client);
+          if (!stopped) setSyncStatus('synced');
+        } catch (error) {
+          if (stopped) return;
+          if (error.status === 403 || error.status === 401) {
+            setSyncStatus(error.status === 403 ? 'Access revoked' : 'Sign in again');
+            stop();
+          } else setSyncStatus(error.status === 429 ? 'Rate limited' : 'retrying');
+        }
+        finally { busy = false; }
       };
-      await run();
       interval = setInterval(run, 5000);
+      await run();
     };
     start();
-    return () => { stopped = true; clearInterval(interval); };
+    return () => { stop(); window.removeEventListener('logit-sign-out',stop); };
   }, []);
   const saveTypes = async (id, types) => { await updateRecord(db, 'subjects', id, { assignmentTypes: types }); };
   const handleAddType = async () => { if (!newTypeName.trim()) return; if (assignmentTypes.includes(newTypeName)) return showAlert("Error", "Type already exists"); const updatedTypes = [...assignmentTypes, newTypeName]; setAssignmentTypes(updatedTypes); setVisibleTypes(prev => ({...prev, [newTypeName]: true})); if (updatedTypes.length === 1) { setNewAssessment(prev => ({...prev, type: newTypeName})); setNewGradeEntry(prev => ({...prev, category: newTypeName})); } setNewTypeName(""); setWeights(prev => ({...prev, [newTypeName]: 0})); await saveTypes(selectedSubjectId, updatedTypes); await saveConfig(selectedSubjectId, {...weights, [newTypeName]: 0}, remainingItems); };
@@ -716,7 +752,7 @@ function App() {
   const saveSemesterName = async (id, currentArchivedStatus) => { if (!tempSemesterName.trim()) return; await updateRecord(db, 'semesters', id, { name: tempSemesterName }); setSemesters(prev => prev.map(s => s.id === id ? { ...s, name: tempSemesterName } : s)); setEditingSemesterId(null); };
   const startEditingSemester = (sem) => { setEditingSemesterId(sem.id); setTempSemesterName(sem.name); setOpenTabMenu(null); };
   const handleArchiveSemester = async (id, currentStatus) => { await updateRecord(db, 'semesters', id, { archived: !currentStatus }); fetchSemesters(); if (activeSemesterId === id) setActiveSemesterId(null); };
-  const handleDeleteSemester = async (id) => { showConfirm("Delete Semester?", "Are you sure you want to delete this semester permanently?", async () => { await deleteRecord(db, 'semesters', id); fetchSemesters(); if (activeSemesterId === id) setActiveSemesterId(null); }); };
+  const handleDeleteSemester = async (id) => { showConfirm("Delete Semester?", "Delete this semester? Signed-in users can restore it for 30 days.", async () => { await deleteRecord(db, 'semesters', id); fetchSemesters(); if (activeSemesterId === id) setActiveSemesterId(null); }); };
   const handleAddSubject = async () => { try { if (!activeSemesterId) return; await createClass(db, activeSemesterId, newSubjectName); setNewSubjectName(""); fetchSubjects(activeSemesterId); } catch (error) { showAlert("Could Not Add Class", error.message); } };
   const handleDeleteSubject = async (id) => { await deleteRecord(db, 'subjects', id); fetchSubjects(activeSemesterId); };
 
@@ -866,8 +902,6 @@ function App() {
 
           {/* Subject Filter */}
             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px'}}>
-                <span title="Synchronization status" style={{ fontSize: '0.75rem', opacity: 0.75, color: syncStatus === 'synced' ? '#4caf50' : accentColor }}>{syncStatus}</span>
-                <AccountPanel database={db} color={accentColor} background={backgroundColor} text={textColor} />
                 <button 
                     className="btn-small" 
                     onClick={() => setShowCalendarStats(!showCalendarStats)} 
@@ -1192,6 +1226,7 @@ function App() {
 
             {/* --- Global Calendar & Settings --- */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+                <AccountPanel database={db} status={syncStatus} color={accentColor} background={backgroundColor} text={textColor} />
                 <button 
                     onClick={() => { 
                         if (isStudying) return showAlert("Timer Active", "Get back to work you fat fucking chud.");

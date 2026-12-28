@@ -55,6 +55,8 @@ function loadWorkspaceKey(accountId) {
 function saveWorkspaceKey(accountId, encodedKey) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('OS-backed secure storage is unavailable; refusing plaintext workspace keys');
   if (typeof encodedKey !== 'string' || !/^[A-Za-z0-9+/=]{40,}$/.test(encodedKey)) throw new Error('Malformed workspace key refused');
+  if (readSecureSession()?.user?.id !== accountId) throw new Error('Account mismatch');
+  if (fs.existsSync(workspaceKeyPath(accountId))) throw new Error('Refusing to overwrite a workspace key');
   const directory = path.join(app.getPath('userData'), WORKSPACE_KEYS_DIR);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const target = workspaceKeyPath(accountId);
@@ -62,13 +64,19 @@ function saveWorkspaceKey(accountId, encodedKey) {
   fs.writeFileSync(temporary, safeStorage.encryptString(encodedKey), { mode: 0o600 });
   fs.renameSync(temporary, target);
 }
-function clearWorkspaceKey(accountId) { const target = workspaceKeyPath(accountId); if (fs.existsSync(target)) fs.rmSync(target, { force: true }); }
-ipcMain.handle('auth-session-load', () => readSecureSession());
-ipcMain.handle('auth-session-save', (_event, session) => writeSecureSession(session));
-ipcMain.handle('auth-session-clear', () => clearSecureSession());
-ipcMain.handle('workspace-key-load', (_event, accountId) => loadWorkspaceKey(accountId));
-ipcMain.handle('workspace-key-save', (_event, accountId, encodedKey) => saveWorkspaceKey(accountId, encodedKey));
-ipcMain.handle('workspace-key-clear', (_event, accountId) => clearWorkspaceKey(accountId));
+function privateHandler(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+      throw new Error('Private IPC is restricted to the application window');
+    }
+    return handler(...args);
+  });
+}
+privateHandler('auth-session-load', readSecureSession);
+privateHandler('auth-session-save', writeSecureSession);
+privateHandler('auth-session-clear', clearSecureSession);
+privateHandler('workspace-key-load', loadWorkspaceKey);
+privateHandler('workspace-key-save', saveWorkspaceKey);
 
 // --- Function to start Python in the background ---
 function startPythonScript() {
