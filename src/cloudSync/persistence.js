@@ -3,6 +3,7 @@ import { ensureStableId } from './ids';
 import { getActiveWorkspace } from './context';
 import { isCloudEligible } from './classification';
 import { withStableRelationships } from './syncRelations';
+import { persistWorkspaceSnapshot } from './workspaceSecurity';
 
 const SYNC_TABLE = 'syncOutbox';
 const CLOUD_TABLES = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
@@ -24,7 +25,7 @@ export async function writeMutation(database, entity, operation, options = {}) {
     ? [...CLOUD_TABLES.map(name => database[name]), database[SYNC_TABLE]]
     : [database[entity]];
 
-  return database.transaction('rw', ...tables, async () => {
+  const result = await database.transaction('rw', ...tables, async () => {
     const table = database[entity];
     let recordId = operation.id;
     let record;
@@ -47,7 +48,10 @@ export async function writeMutation(database, entity, operation, options = {}) {
     } else if (type === 'delete') {
       record = await table.get(operation.id);
       if (!record) return null;
-      await table.delete(operation.id);
+      // Retain a local tombstone so the recovery UI can restore it during the
+      // bounded retention window and so offline deletion remains replayable.
+      record = withMetadata({ ...record, deletedAt: new Date().toISOString() }, entity, operation.id);
+      await table.update(operation.id, record);
     } else {
       throw new Error(`Unsupported mutation type: ${type}`);
     }
@@ -65,11 +69,19 @@ export async function writeMutation(database, entity, operation, options = {}) {
     }
     return recordId;
   });
+  await persistWorkspaceSnapshot(database);
+  return result;
 }
 
 export const addRecord = (database, entity, payload, options) => writeMutation(database, entity, { type: 'add', payload }, options);
 export const updateRecord = (database, entity, id, patch, options) => writeMutation(database, entity, { type: 'update', id, patch }, options);
 export const deleteRecord = (database, entity, id, options) => writeMutation(database, entity, { type: 'delete', id }, options);
+
+export const restoreRecord = async (database, entity, id, options = {}) => {
+  const record = await database[entity].get(id);
+  if (!record || !record.deletedAt) throw new Error('Deleted record is unavailable for restoration');
+  return writeMutation(database, entity, { type: 'update', id, patch: { deletedAt: null } }, options);
+};
 
 export async function updateManyRecords(database, changes, options = {}) {
   const workspace = options.workspace || getActiveWorkspace();
@@ -78,7 +90,7 @@ export async function updateManyRecords(database, changes, options = {}) {
   const tables = shouldQueue
     ? [...CLOUD_TABLES.map(name => database[name]), database[SYNC_TABLE]]
     : entities.map(entity => database[entity]);
-  return database.transaction('rw', ...tables, async () => {
+  const result = await database.transaction('rw', ...tables, async () => {
     const results = [];
     for (const change of changes) {
       const table = database[change.entity];
@@ -100,4 +112,6 @@ export async function updateManyRecords(database, changes, options = {}) {
     }
     return results;
   });
+  await persistWorkspaceSnapshot(database);
+  return result;
 }

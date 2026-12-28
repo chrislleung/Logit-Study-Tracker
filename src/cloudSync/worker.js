@@ -1,6 +1,7 @@
 import { createSupabaseClient } from './supabaseClient';
 import { markOperationFailed } from './outbox';
 import { resolveStableRelationships } from './syncRelations';
+import { persistWorkspaceSnapshot } from './workspaceSecurity';
 
 const ENTITIES = new Set(['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries']);
 
@@ -99,5 +100,6 @@ export async function pullChanges(database, session, client = createSupabaseClie
 export async function synchronize(database, session, client) {
   const pushed = await pushPending(database, session, client);
   const pulled = await pullChanges(database, session, client);
+  await persistWorkspaceSnapshot(database);
   return { ...pushed, ...pulled };
 }

@@ -18,19 +18,19 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Supabase schema/RLS/RPC | Locally verified | CLI 3.8.0 + Docker; migration reset; synthetic two-user RPC/RLS check passed |
 | Device/account lifecycle foundations | Implemented | Forward migration `202612270003_lifecycle_and_cleanup.sql`; UI and scheduled hosted cleanup pending |
 | Authentication/session persistence | In progress | Real Electron child-process smoke test verifies encrypted persistence, restart recovery, corruption rejection, and atomic replacement; PKCE, MFA, provider verification, and packaged UI verification pending |
-| Account switching/offline unlock | In progress | Account-specific DB naming, guest migration, encrypted workspace vault, OS-backed account key IPC, explicit offline PIN wrapping, and lock/unlock UI are implemented; ciphertext-at-rest, incorrect-PIN, account-switch isolation, and offline relock acceptance remain pending |
+| Account switching/offline unlock | In progress | Account-specific DB naming, guest migration, encrypted workspace vault, OS-backed account key IPC, account/workspace-bound AES-GCM, encrypted crash-recovery snapshots, stale-open plaintext cleanup, and lock/unlock UI are implemented; Electron profile ciphertext inspection, account-switch isolation, and offline relock acceptance remain pending |
 | Bidirectional synchronization worker | In progress | Real REST RPC push, stable relationship-aware journal pull, retry state, pending-operation conflict persistence with idempotent open-conflict updates, durable cursor advancement, and 5s worker integrated; authenticated UI-created logs now synchronize A→B and B→A with identity/relationship checks; edit/offline/conflict matrix pending |
 | Shared timers | Not started | Protocol and UI pending |
 | Timer/duplicate protocol foundations | Implemented | `src/cloudSync/timers.js`, `duplicates.js`; backend/UI integration pending |
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
 | Sync Center/account UI | In progress | Guest/account panel and status indicator integrated; full Sync Center/conflict UI pending |
 | CSV/JSON portability/importer | In progress | JSON import/merge and JSON/CSV export integrated in account panel; CSV import mapping and hidden Electron profile importer pending |
-| Comprehensive E2E/fault/security tests | In progress | Secure-session, Playwright launch/isolation, authenticated two-instance UI migration, bidirectional UI edit/delete, scoped offline replay, backend tombstones, encrypted-vault startup regression, and restart acceptance are green; ciphertext-at-rest, offline-unlock, browser-context, conflict, and workspace-encryption matrices remain pending |
+| Comprehensive E2E/fault/security tests | In progress | Secure-session, Playwright launch/isolation, authenticated two-instance UI migration, bidirectional UI edit/delete, scoped offline replay, backend tombstones, encrypted-vault startup regression, crypto tamper/context tests, and durable conflict/tombstone unit tests are green; direct profile ciphertext, offline-unlock, browser-context, and full workspace-encryption matrices remain pending |
 | Hosted staging/production setup | Awaiting hosted verification | No hosted project or credentials authorized/used |
 
 ## Current verification
 
-* Current automated tests: 28 passed across 2 suites with `npm.cmd test -- --watchAll=false --runInBand`.
+* Current automated tests: 32 passed across 3 suites with `npm.cmd test -- --watchAll=false --runInBand`, including AES-GCM tamper/context-binding, offline-key account/PIN rejection, durable conflict resolution, and local tombstone restoration tests.
 * Production React build: passed.
 * Local Supabase CLI: 3.8.0; Docker stack started; migration reset passed.
 * Synthetic local backend smoke: authenticated RPC accepted, owner read returned one row, second-account read returned zero rows, direct REST insert was denied.
@@ -48,7 +48,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 8. **Remaining backend infrastructure — in progress.** Files: `supabase/migrations`, RLS/RPC, lifecycle/cleanup jobs. Acceptance: deletion recovery, cleanup, telemetry/entitlement/future collaboration foundations, adversarial RLS. Verified: local migration/RPC/RLS smoke. Next: tombstone recovery RPC and cleanup tests.
 9. **Release verification — pending.** Files: scripts, packaging config, deployment docs. Acceptance: browser-context/engine fault injection, dependency audit, packaged Windows runtime, hosted staging, rollback. Verified: production build and local Electron smoke. Next: package verification after sync fault matrix.
 
-**Next actionable task:** verify the encrypted workspace lock/offline-unlock lifecycle with direct ciphertext inspection and controlled incorrect-credential/corruption fixtures, then implement tombstone recovery/restore UX and 30-day cleanup coverage.
+**Next actionable task:** build the dedicated Electron profile acceptance for ciphertext inspection, crash recovery, offline unlock/relock, and account isolation; then implement tombstone recovery/restore UX and 30-day cleanup coverage.
 
 ## Release blockers
 

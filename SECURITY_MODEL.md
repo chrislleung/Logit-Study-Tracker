@@ -16,3 +16,34 @@ The Electron shell now uses `contextIsolation: true`, `nodeIntegration: false`, 
 Secure persistence has a real Electron child-process smoke test for synthetic credentials, but packaged UI verification on each supported Windows credential-provider configuration remains required. OAuth PKCE, MFA, encrypted academic workspace data, offline unlock, and remote revocation remain release gates.
 
 The model does not protect data from a privileged OS administrator, malware, or a compromised device. Same-OS-account isolation requires workspace encryption and OS-protected key lifecycle, which remains pending.
+# Workspace encryption and crash recovery
+
+Authenticated academic workspaces use an AES-256-GCM vault envelope in the
+account-scoped Dexie database. The vault includes academic tables, pending
+outbox operations, checkpoints, conflicts, and workspace metadata. AES-GCM
+provides authenticated encryption; the workspace identifier is associated data
+and the offline key wrap binds the account identifier as associated data.
+
+While the workspace is unlocked, the application still uses ordinary Dexie
+tables for its runtime data model. Those tables are therefore readable by a
+process that already has access to the profile directory during that interval.
+After each local mutation and synchronization pass, an encrypted recovery
+snapshot is refreshed. An open-workspace marker is left in the vault. On the
+next startup, a stale open marker causes the plaintext tables to be discarded
+before the workspace can be unlocked, so an unexpected renderer termination
+cannot make the stale tables authoritative. The encrypted snapshot is then
+used for recovery after authentication or the configured offline credential.
+
+This is application-level protection, not secure erasure. Clearing IndexedDB
+records does not guarantee removal from historical database pages, journals,
+filesystem snapshots, backups, or storage media. Local customization binaries
+and documents are not yet covered by the vault and must not be described as
+encrypted workspace data until the media-transfer milestone is complete.
+
+Account keys are generated with the Web Crypto CSPRNG and stored through
+Electron `safeStorage`. IPC requires both a valid account identifier and a
+currently persisted session for that same account; a renderer-supplied account
+ID alone is not authorization. Offline unlocking uses PBKDF2-HMAC-SHA-256 with
+210,000 iterations and a random 128-bit salt, then AES-GCM wrapping with a
+random 96-bit nonce. Failed authentication, wrong credentials, context changes,
+and ciphertext modification are rejected.

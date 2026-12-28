@@ -1,4 +1,4 @@
-import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, updateRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pullChanges } from './cloudSync';
+import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, updateRecord, deleteRecord, restoreRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pullChanges, resolveStoredConflict } from './cloudSync';
 
 class MemoryTable {
   constructor(key = 'id') { this.key = key; this.rows = []; this.nextId = 1; }
@@ -162,4 +162,32 @@ test('pull preserves a local unresolved edit and records a durable conflict', as
   await pullChanges(database, { workspaceId: 'workspace-a' }, client);
   expect((await database.sessions.get(1)).durationSeconds).toBe(90);
   expect(database.syncConflicts.rows).toHaveLength(1);
+});
+
+test('stored conflict resolution updates one field and queues exactly one retry-safe mutation', async () => {
+  const database = {
+    sessions: new MemoryTable(), syncOutbox: new MemoryTable('operationId'), syncConflicts: new MemoryTable(),
+    transaction: async (_mode, ...args) => args.at(-1)()
+  };
+  await database.sessions.add({ id: 1, stableId: 'session-1', durationSeconds: 90, subject: 'Physics' });
+  await database.syncConflicts.add({ id: 1, workspaceId: 'workspace-a', entity: 'sessions', recordId: 'session-1',
+    localPayload: { stableId: 'session-1', durationSeconds: 120, subject: 'Physics' },
+    remotePayload: { stableId: 'session-1', durationSeconds: 60, subject: 'Math' }, serverVersion: 3, status: 'open' });
+  await resolveStoredConflict(database, 1, { field: 'subject', choice: 'custom', customValue: 'Chemistry' });
+  expect((await database.sessions.get(1)).subject).toBe('Chemistry');
+  expect(database.syncOutbox.rows).toHaveLength(1);
+  expect(database.syncOutbox.rows[0].baseVersion).toBe(3);
+  expect((await database.syncConflicts.get(1)).status).toBe('resolved');
+});
+
+test('local deletion retains a tombstone and restoration requeues the live record', async () => {
+  const database = { sessions: new MemoryTable(), syncOutbox: new MemoryTable('operationId'), transaction: async (_mode, ...args) => args.at(-1)() };
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test', accountId: 'user-a' }));
+  const id = await addRecord(database, 'sessions', { durationSeconds: 60 });
+  await deleteRecord(database, 'sessions', id);
+  expect((await database.sessions.get(id)).deletedAt).toBeTruthy();
+  await restoreRecord(database, 'sessions', id);
+  expect((await database.sessions.get(id)).deletedAt).toBeNull();
+  expect(database.syncOutbox.rows.at(-1).payload.deletedAt).toBeNull();
+  setActiveWorkspace(createWorkspaceDescriptor({ profile: 'integration-test' }));
 });
