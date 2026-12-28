@@ -186,7 +186,7 @@ async function readWorkspace(window) {
       request.onsuccess = () => resolve(request.result);
     });
     const names = ['semesters', 'subjects', 'assessments','workspaceMeta','sessions', 'syncOutbox', 'syncCheckpoints', 'syncConflicts'];
-    const result = await new Promise((resolve, reject) => {
+    const raw = await new Promise((resolve, reject) => {
       const tx = database.transaction(names, 'readonly');
       const values = {};
       let remaining = names.length;
@@ -197,6 +197,12 @@ async function readWorkspace(window) {
       }
     });
     database.close();
+    for (const rows of Object.values(raw)) for (const row of rows) {
+      if (!row.ref || ['subject','durationSeconds','tag','payload','localPayload','remotePayload','basePayload','source','timer'].some(key=>key in row))
+        throw new Error('Sensitive field in raw store');
+    }
+    const result = await window.__logitRecovery?.read(names);
+    if (!result) return {accountId:null};
     const activeSessions = result.sessions.filter(row => !row.deletedAt);
     return {
       accountId,
@@ -377,6 +383,50 @@ async function main() {
     await signIn(b.window, email, password);
     const workspaces = await waitForConvergence(a, b, 120 * 3600);
     console.log('Migration converged');
+    if (process.argv.includes('--offline-timers')) {
+      const button=(i,name)=>i.window.getByRole('button',{name,exact:true});
+      const both=async fn=>Promise.all([a,b].map(fn));
+      await both(async i=>{
+        await i.window.locator('.tab').filter({hasText:'device-a semester'}).locator('span').first().click();
+        await i.window.getByText('Tracker',{exact:true}).click();
+        await i.window.locator('.timer-container select').first().selectOption({label:'device-a subject'});
+        await setSupabaseOffline(i.app,true);
+      });
+      await a.window.waitForTimeout(3500);
+      await both(i=>button(i,'Start Studying').click());
+      await a.window.waitForTimeout(4500);
+      await both(i=>button(i,'Stop').click());
+      await both(i=>setSupabaseOffline(i.app,false));
+      const deadline=Date.now()+45000;
+      let result;
+      while (Date.now()<deadline) {
+        result=await both(i=>readWorkspace(i.window));
+        if (result.every(r=>!r.pending && r.sessions.filter(row=>row.timerId).length===2)) break;
+        await a.window.waitForTimeout(500);
+      }
+      const pair=result[0].sessions.filter(row=>row.timerId);
+      if(pair.length!==2 || result[1].sessions.filter(r=>r.timerId).length!==2) throw new Error('Offline timer reconciliation failed');
+      await both(async i=>{
+        const total=await i.window.getByText('Semester Total',{exact:true}).locator('..').locator('.summary-time').innerText();
+        const parts=total.match(/[0-9]+/g).map(Number);
+        const extra=parts[0]*3600+parts[1]*60+parts[2]-360000;
+        if (extra<=0 || extra>=pair[0].durationSeconds+pair[1].durationSeconds) throw new Error('Overlapping total '+total);
+      });
+      await a.window.getByRole('button',{name:new RegExp(email)}).click();
+      await a.window.getByRole('button',{name:/Sync Center/}).click();
+      await a.window.getByText(/Overlapping study timers/).click();
+      await button(a,'Move to deleted records').first().click();
+      const limit=Date.now()+10000;
+      while (!(await readWorkspace(a.window)).sessions.some(r=>r.timerId && r.deletedAt)) {
+        if(Date.now()>limit) throw new Error('Overlap decision was not persisted');
+        await a.window.waitForTimeout(150);
+      }
+      const selected=(await readWorkspace(a.window)).sessions.find(r=>r.timerId && !r.deletedAt);
+      const after=await waitForConvergence(a,b,432000+selected.durationSeconds);
+      if (after.some(r=>r.sessions.filter(s=>s.timerId && !s.deletedAt).length!==1)) throw new Error('Overlap resolution did not converge');
+      console.log('PASS offline timers preserved, overlap excluded from both semester totals, review and resolution synchronized');
+      return;
+    }
     if (process.argv.includes('--timers')) {
       const assert=require('node:assert/strict');
       const button=(i,name)=>i.window.getByRole('button',{name,exact:true});

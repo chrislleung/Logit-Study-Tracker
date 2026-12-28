@@ -1,3 +1,4 @@
+import { installPrivateIndexes } from './cloudSync/privateIndexes';
 // src/db.js
 import Dexie from 'dexie';
 import { findLegacySessionSubjectId } from './classOperations';
@@ -9,6 +10,8 @@ import { getProfileStorage, workspaceName } from './cloudSync/profile';
 // cannot open the ordinary guest database by accident.
 const activeAccountId = getProfileStorage('activeAccountId');
 export const db = new Dexie(`StudyTrackerDB-${workspaceName(getRuntimeProfile(), activeAccountId)}`);
+
+if (activeAccountId) installPrivateIndexes(db);
 
 db.version(1).stores({
   semesters: '++id, archived', // Primary key 'id' (auto-incremented)

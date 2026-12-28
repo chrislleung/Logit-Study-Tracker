@@ -17,7 +17,7 @@ export async function exportWorkspace(database) {
 }
 
 export function serializeWorkspace(data, format = 'json') {
-  const portable = { ...data, entities: Object.fromEntries(PORTABLE_ENTITIES.map(entity => [entity, (data.entities?.[entity] || []).map(clean)])) };
+  const portable = { format:'logit-workspace', version:1, exportedAt:data.exportedAt, entities: Object.fromEntries(PORTABLE_ENTITIES.map(entity => [entity, (data.entities?.[entity] || []).map(clean)])) };
   if (format === 'json') return JSON.stringify(portable, null, 2);
   if (format !== 'csv') throw new Error('Unsupported export format');
   const rows = [['entity', 'stableId', 'id', 'payload']];
@@ -28,16 +28,50 @@ export function serializeWorkspace(data, format = 'json') {
 function csvEscape(value) {
   const raw = String(value ?? '');
   const text = /^\s*[=+@-]/.test(raw) ? "'"+raw : raw;
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function parseWorkspace(text, format = 'json') {
+  if (typeof text!=='string' || text.length > 32*1024*1024) throw new Error('Invalid or oversized file');
+  text=text.replace(/^\uFEFF/,'');
   if (format === 'json') {
     const value = JSON.parse(text);
     if (value?.format !== 'logit-workspace' || value.version !== PORTABLE_FORMAT_VERSION) throw new Error('Unsupported Logit workspace export');
     return value;
   }
-  throw new Error('CSV import requires a structured JSON export; CSV is export-only until column mapping is reviewed');
+  if (format !== 'csv') throw new Error('Unsupported import');
+  const entities=Object.fromEntries(PORTABLE_ENTITIES.map(name=>[name,[]]));
+  let row=[],field='',quoted=false,closed=false,header=false;
+  for (let i=0;i<=text.length;i++) {
+    const c=text[i] ?? '\n';
+    if (quoted) {
+      if (c==='"' && text[i+1]==='"') {field+='"';i++;}
+      else if (c==='"') {quoted=false;closed=true;}
+      else field+=c;
+    } else if (c===',' || c==='\n' || c==='\r') {
+      row.push(field);field='';closed=false;
+      if (c===',') continue;
+      if (c==='\r' && text[i+1]==='\n') i++;
+      if (row.length===1 && row[0]==='') {row=[];continue;}
+      if (row.length!==4) throw new Error('Invalid CSV columns');
+      if (!header) {
+        if (row.join(',')!=='entity,stableId,id,payload') throw new Error('Invalid CSV header');
+        header=true;
+      } else {
+        const [entity,stable,id,json]=row;
+        if (!PORTABLE_ENTITIES.includes(entity)) throw new Error('Invalid table');
+        const data=JSON.parse(json);
+        const cell=value => String(value ?? '').replace(/^(?=\s*[=+@-])/,"'");
+        if (!data || cell(data.stableId)!==stable || cell(data.id)!==id) throw new Error('CSV identifiers disagree');
+        entities[entity].push(data);
+      }
+      row=[];
+    } else if (c==='"' && !field && !closed) quoted=true;
+    else if (c==='"' || closed) throw new Error('Invalid quoting');
+    else field+=c;
+  }
+  if (quoted || !header) throw new Error('Truncated CSV');
+  return {format:'logit-workspace',version:1,entities};
 }
 
 export async function mergeWorkspace(database, data) {

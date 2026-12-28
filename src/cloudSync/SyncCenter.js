@@ -1,7 +1,8 @@
+import {findOverlaps} from './timers';
 import React, { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
 import { academic, resolveStoredConflict } from './conflicts';
-import { canRestore, recoveryDeadline, restoreRecord } from './persistence';
+import { deleteRecord, canRestore, recoveryDeadline, restoreRecord } from './persistence';
 
 function Resolution({ db, row, run }) {
   const [choices,setChoices] = useState({});
@@ -31,11 +32,12 @@ function Resolution({ db, row, run }) {
 }
 
 export default function SyncCenter({ database:db,status,color,onClose }) {
-  const [state,setState] = useState({conflicts:[],deleted:[],pending:0,review:[],queue:[]});
+  const [state,setState] = useState({conflicts:[],deleted:[],pending:0,review:[],queue:[],overlaps:[]});
   const [message,setMessage] = useState('');
   const [now,setNow] = useState(Date.now);
   useEffect(() => {
     const sub = liveQuery(async () => ({
+      overlaps:findOverlaps((await db.sessions.toArray()).filter(row=>row.timerId)),
       review:await db.workspaceMeta.where('workspaceId').startsWith('review:').toArray(),
       queue:await db.syncOutbox.where('status').anyOf('pending','retry','expired').toArray(),
       conflicts:await db.syncConflicts.where('status').equals('open').toArray(),
@@ -61,6 +63,15 @@ export default function SyncCenter({ database:db,status,color,onClose }) {
     </details>
     {!!state.review.length && <details><summary>Import review ({state.review.length})</summary>
       {state.review.map(r => <p key={r.workspaceId}>{r.entity} &middot; {r.reason} &middot; {r.source.name || r.source.stableId}</p>)}
+    </details>}
+    {!!state.overlaps.length && <details>
+      <summary>Overlapping study timers ({state.overlaps.length})</summary>
+      <p>Shared time counts once. Edit either entry in Session History or move a duplicate to Deleted records.</p>
+      {state.overlaps.map(pair=><fieldset key={pair.map(r=>r.stableId).join(':')}>
+        {pair.map(r=><div key={r.stableId}>{r.subject} &middot; {r.origin} &middot; {new Date(r.startTime).toLocaleString()} ({r.durationSeconds}s)
+          <button onClick={()=>run(()=>deleteRecord(db,'sessions',r.id))}>Move to deleted records</button>
+        </div>)}
+      </fieldset>)}
     </details>}
     <h4>Conflicts ({state.conflicts.length})</h4>
     {state.conflicts.map(row => <Resolution key={row.revision || row.id} db={db} row={row} run={run}/>)}

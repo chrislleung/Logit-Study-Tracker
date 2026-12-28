@@ -15,7 +15,9 @@ if (process.platform === 'win32') {
 }
 
 let mainWindow;
+ipcMain.on('logit-test-mode', event => { event.returnValue = isBuiltRendererTest && event.sender === mainWindow?.webContents; });
 let pythonProcess = null;
+const monitorKey = require('node:crypto').randomBytes(32).toString('base64url');
 const AUTH_SESSION_FILE = 'logit-auth-session.bin';
 const WORKSPACE_KEYS_DIR = 'logit-workspace-keys';
 
@@ -72,6 +74,7 @@ function privateHandler(channel, handler) {
     return handler(...args);
   });
 }
+privateHandler('monitor-key', () => isBuiltRendererTest ? null : monitorKey);
 privateHandler('auth-session-load', readSecureSession);
 const { createDesktopAuth } = require('./desktop-auth');
 let desktopAuth;
@@ -112,7 +115,7 @@ function startPythonScript() {
   if (isDev) {
     // DEV MODE
     const scriptPath = path.join(__dirname, '..', 'src', 'distraction_detector.py');
-    pythonProcess = spawn('python', [scriptPath]);
+    pythonProcess = spawn('python', [scriptPath], {env:{...process.env, LOGIT_MONITOR_KEY:monitorKey,PYTHONUTF8:'1',YOLO_OFFLINE:'true'}});
     
   } else {
     // PROD MODE
@@ -134,7 +137,7 @@ function startPythonScript() {
     pythonProcess = spawn(exePath, [], {
         cwd: path.dirname(exePath),
         windowsHide:true,
-        env:{...process.env,PYTHONUTF8:'1',YOLO_OFFLINE:'true',YOLO_CONFIG_DIR:path.join(app.getPath('userData'),'detector')}
+        env:{...process.env,LOGIT_MONITOR_KEY:monitorKey,PYTHONUTF8:'1',YOLO_OFFLINE:'true',YOLO_CONFIG_DIR:path.join(app.getPath('userData'),'detector')}
     });
 
     // SAFEGUARD: Catch crashes instantly
@@ -160,7 +163,6 @@ function createWindow() {
     icon: path.join(__dirname, 'icon.ico'), 
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      additionalArguments: isBuiltRendererTest ? ['--logit-isolated-test'] : [],
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: true

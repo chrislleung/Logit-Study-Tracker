@@ -134,7 +134,7 @@ export function isWorkspaceLocked(database) {
   return database.__logitWorkspaceLocked === true;
 }
 
-export async function initializeWorkspaceEncryption(database, accountId, pin = null) {
+export async function initializeWorkspaceEncryption(database, accountId, pin = null, importing = false) {
   if (!accountId) throw new Error('An account identity is required to initialize workspace encryption');
   let rawKey = await loadWrappedKey(accountId);
   let vault = await getVault(database);
@@ -148,11 +148,21 @@ export async function initializeWorkspaceEncryption(database, accountId, pin = n
     const payload = await readRows(database);
     const workspaceId = workspaceName(undefined, accountId);
     const encrypted = await encryptJson(payload, rawKey, workspaceId);
-    vault = { workspaceId, version: 1, ...encrypted, offlineWrap: null, lockedAt: null, runtimeState: 'open', schemaVersion: 5 };
+    vault = { workspaceId, importing, version: 1, ...encrypted, offlineWrap: null, lockedAt: null, runtimeState: 'open', schemaVersion: 5 };
     await putVault(database, vault);
   } else if (vault.runtimeState === 'open') {
     if (vault.workspaceId !== workspaceName(undefined, accountId)) throw new Error('Workspace mismatch');
-    await decryptJson(vault, rawKey, vault.workspaceId);
+    const recovered = await decryptJson(vault, rawKey, vault.workspaceId);
+    if (!vault.projection) {
+      const legacy = await readRows(database);
+      if (JSON.stringify(legacy)!==JSON.stringify(recovered)) {
+        const id='legacy-review:'+runtimeSessionId();
+        const encrypted=await encryptJson(legacy,rawKey,vault.workspaceId+':'+id);
+        await database.workspaceVault.add({id,...encrypted});
+        const check=await decryptJson(await database.workspaceVault.get(id),rawKey,vault.workspaceId+':'+id);
+        if (JSON.stringify(check)!==JSON.stringify(legacy)) throw new Error('Could not verify legacy recovery copy');
+      }
+    }
     // A previous renderer may have terminated without running sign-out or
     // page-unload cleanup. The encrypted snapshot is authoritative for
     // recovery; never expose the stale plaintext tables in that case.
@@ -175,16 +185,13 @@ export async function unlockWorkspace(database, accountId, pin = null) {
   if (!rawKey && pin && vault.offlineWrap) rawKey = await unwrapWorkspaceKey(vault.offlineWrap, pin, accountId);
   if (!rawKey) throw new Error('Workspace is locked; authenticate or provide the configured offline unlock credential');
   if (vault.workspaceId !== workspaceName(undefined, accountId)) throw new Error('Workspace mismatch');
-  if (!vault.lockedAt && !pin) {
-    unlockedKeys.set(database,rawKey);
-    await putVault(database, { ...vault, runtimeState: 'open', runtimeSessionId: runtimeSessionId() });
-    database.__logitWorkspaceLocked = false;
-    database.__logitWorkspaceAccountId = accountId;
-    return { unlocked: true, offlineUnlockEnabled: Boolean(vault.offlineWrap) };
-  }
   const rows = await decryptJson(vault, rawKey, vault.workspaceId);
-  await database.transaction('rw', ...WORKSPACE_DATA_TABLES.map(name => database[name]), async () => writeRows(database, rows));
-  await putVault(database, { ...vault, lockedAt: null, runtimeState: 'open', runtimeSessionId: runtimeSessionId() });
+  if (!database.privateIndexes) throw new Error('Private indexes unavailable');
+  database.privateIndexes.enable();
+  await database.transaction('rw', database.workspaceVault, ...WORKSPACE_DATA_TABLES.map(name => database[name]), async () => {
+    await writeRows(database, rows);
+    await putVault(database,{...vault,projection:1,lockedAt:null,runtimeState:'open',runtimeSessionId:runtimeSessionId()});
+  });
   unlockedKeys.set(database,rawKey);
   database.__logitWorkspaceLocked = false;
   database.__logitWorkspaceAccountId = accountId;
@@ -202,6 +209,7 @@ export async function lockWorkspace(database, accountId, { disableOfflineUnlock 
     await putVault(database, { ...(existing || {}), workspaceId: workspaceName(undefined, accountId), version: 1, ...encrypted, offlineWrap: disableOfflineUnlock ? null : existing?.offlineWrap || null, lockedAt: new Date().toISOString(), runtimeState: 'closed', schemaVersion: 5 });
     for (const tableName of WORKSPACE_DATA_TABLES) await database[tableName].clear();
   });
+  database.privateIndexes.clear();
   unlockedKeys.delete(database);
   database.__logitWorkspaceLocked = true;
   return { locked: true, offlineUnlockEnabled: Boolean(!disableOfflineUnlock && existing?.offlineWrap) };
@@ -221,9 +229,19 @@ export async function protectedWrite(database, tables, action) {
     const result = await action();
     const rows = await readRows(database);
     const encrypted = await Dexie.waitFor(encryptJson(rows, key, vault.workspaceId));
-    await putVault(database, { ...vault, ...encrypted, runtimeState: 'open' });
+    await putVault(database, { ...await getVault(database), ...encrypted, runtimeState: 'open' });
     return result;
   });
+}
+
+export async function backupGuest(database,backup) {
+  const key=unlockedKeys.get(database);
+  if (!key) throw new Error('Unlock before creating a migration backup');
+  const context=workspaceName(undefined,database.__logitWorkspaceAccountId)+':guest-before-import';
+  const envelope=await encryptJson(backup,key,context);
+  await database.workspaceVault.put({id:'guest-before-import',...envelope});
+  const copy=await decryptJson(await database.workspaceVault.get('guest-before-import'),key,context);
+  if (JSON.stringify(copy)!==JSON.stringify(backup)) throw new Error('Migration backup verification failed');
 }
 
 export async function persistWorkspaceSnapshot(database) {
@@ -251,4 +269,47 @@ export async function disableOfflineUnlock(database, accountId) {
 export async function getWorkspaceSecurityStatus(database) {
   const vault = await getVault(database);
   return { encrypted: Boolean(vault), locked: isWorkspaceLocked(database), offlineUnlockEnabled: Boolean(vault?.offlineWrap), schemaVersion: vault?.schemaVersion || null };
+}
+
+export async function readPrivateAsset(database,id) {
+  const key=unlockedKeys.get(database);
+  if (!key) throw new Error('Workspace is locked');
+  const envelope=await database.workspaceVault.get('asset:'+id);
+  if (!envelope) return null;
+  return decryptJson(envelope,key,workspaceName(undefined,database.__logitWorkspaceAccountId)+':asset:'+id);
+}
+
+export async function storePrivateAsset(database,id,value) {
+  const key=unlockedKeys.get(database);
+  if (!key) throw new Error('Workspace is locked');
+  const context=workspaceName(undefined,database.__logitWorkspaceAccountId)+':asset:'+id;
+  return database.transaction('rw',database.workspaceVault,async ()=>{
+    const vault=await getVault(database);
+    if (!vault || vault.lockedAt || unlockedKeys.get(database)!==key) throw new Error('Workspace is locked');
+    const encrypted=await Dexie.waitFor(encryptJson(value,key,context));
+    await database.workspaceVault.put({id:'asset:'+id,...encrypted});
+  });
+}
+
+export async function loadPreferences(database,account) {
+  if (!account) return window.localStorage;
+  const values = await readPrivateAsset(database,'preferences') || {};
+  let queued=false;
+  function save() {
+    if (queued) return;
+    queued=true;
+    Promise.resolve().then(async ()=>{
+      queued=false;
+      try { await storePrivateAsset(database,'preferences',{...values}); }
+      catch { window.dispatchEvent(new Event('logit-preference-failure')); }
+    });
+  }
+  return {
+    getItem:key=>values[key] ?? null,
+    setItem(key,value) {
+      if (values[key]===String(value)) return;
+      values[key]=String(value);save();
+    },
+    removeItem(key) { if (key in values) { delete values[key];save(); } }
+  };
 }

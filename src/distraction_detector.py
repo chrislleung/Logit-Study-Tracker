@@ -16,6 +16,13 @@ log.setLevel(logging.ERROR)
 app = Flask(__name__)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
+@socketio.on('connect')
+def authorize(auth):
+    import hmac
+    expected = os.environ.get('LOGIT_MONITOR_KEY')
+    return bool(expected and isinstance(auth, dict) and isinstance(auth.get('key'), str)
+                and hmac.compare_digest(auth['key'], expected))
+
 print("Loading AI Models (This might take a few seconds)...")
 from pathlib import Path
 

@@ -1,3 +1,4 @@
+import {countedSessions} from './cloudSync/timers';
 import { detectFieldConflicts, getEntityClassification, createWorkspaceDescriptor, createOutboxOperation, retryDelay, shouldApplyRemote, setActiveWorkspace, getActiveWorkspace, addRecord, updateRecord, deleteRecord, restoreRecord, serializeWorkspace, parseWorkspace, mergeByReliableIdentity, createTimer, transitionTimer, finalizeTimer, findOverlaps, remapRelationships, resolveStableRelationships, pushPending, pullChanges, resolveStoredConflict } from './cloudSync';
 
 class MemoryTable {
@@ -284,4 +285,23 @@ test('a remote deletion racing an edit needs a decision and another edit invalid
   expect(db.syncConflicts.rows).toHaveLength(1);
   await expect(resolveStoredConflict(db,row.id,{revision,choices:{deletedAt:{choice:'local'}}})).rejects.toThrow(/Review/);
   expect((await db.sessions.get(1)).tag).toBe('new');
+});
+
+test('timer overlap totals use the interval union and preserve the original rows',()=>{
+  const start=Date.parse('2026-12-28T00:00:00Z');
+  const row=(id,a,b)=>({timerId:id,stableId:id,startTime:new Date(start+a*1000).toISOString(),endTime:new Date(start+b*1000).toISOString(),durationSeconds:b-a});
+  const rows=[row('a',0,60),row('b',5,25),row('c',30,90)];
+  expect(findOverlaps(rows)).toHaveLength(2);
+  expect(countedSessions(rows).reduce((n,r)=>n+r.durationSeconds,0)).toBe(90);
+  expect(rows[1].durationSeconds).toBe(20);
+});
+
+test('portable CSV safely round trips quoted fields and excludes local base snapshots',()=>{
+  const row={id:3,stableId:'=unsafe',name:'Text, "quoted"\nnext',_sync:{payload:{name:'private'}}};
+  const csv=serializeWorkspace({entities:{subjects:[row]}},'csv');
+  expect(csv).toContain("'=unsafe");
+  expect(csv).not.toContain('private');
+  expect(parseWorkspace(csv,'csv').entities.subjects[0]).toEqual({id:3,stableId:'=unsafe',name:row.name});
+  expect(()=>parseWorkspace(csv.replace("'=unsafe",'mismatch'),'csv')).toThrow(/identifiers/);
+  expect(()=>parseWorkspace(csv.slice(0,-1),'csv')).toThrow();
 });

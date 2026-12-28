@@ -1,3 +1,4 @@
+import {countedSessions} from './cloudSync/timers';
 import SharedTimer from './cloudSync/SharedTimer';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
@@ -25,7 +26,12 @@ const OptimizedImage = React.memo(({ src, size, side, spacing }) => {
     );
 });
 
-function App() {
+function App({preferences}) {
+  useEffect(()=>{
+    const warn=()=>window.alert('Your private settings could not be saved.');
+    window.addEventListener('logit-preference-failure',warn);
+    return ()=>window.removeEventListener('logit-preference-failure',warn);
+  },[]);
   const [semesters, setSemesters] = useState([]);
   const [activeSemesterId, setActiveSemesterId] = useState(null);
   const [prevSemesterId, setPrevSemesterId] = useState(null);
@@ -47,25 +53,25 @@ function App() {
   const [showCalendarStats, setShowCalendarStats] = useState(false);
 
   // --- Theme & Goal State ---
-  const [primaryColor, setPrimaryColor] = useState(localStorage.getItem('studyTrackerColor') || '#61dafb');
-  const [accentColor, setAccentColor] = useState(localStorage.getItem('studyTrackerAccent') || '#61dafb');
-  const [backgroundColor, setBackgroundColor] = useState(localStorage.getItem('studyTrackerBg') || '#282c34');
-  const [textColor, setTextColor] = useState(localStorage.getItem('studyTrackerText') || '#ffffff');
+  const [primaryColor, setPrimaryColor] = useState(preferences.getItem('studyTrackerColor') || '#61dafb');
+  const [accentColor, setAccentColor] = useState(preferences.getItem('studyTrackerAccent') || '#61dafb');
+  const [backgroundColor, setBackgroundColor] = useState(preferences.getItem('studyTrackerBg') || '#282c34');
+  const [textColor, setTextColor] = useState(preferences.getItem('studyTrackerText') || '#ffffff');
   
-  const [dailyGoalHours, setDailyGoalHours] = useState(parseFloat(localStorage.getItem('studyTrackerDailyGoal')) || 4);
-  const [goalColor, setGoalColor] = useState(localStorage.getItem('studyTrackerGoalColor') || '#ffd700'); 
+  const [dailyGoalHours, setDailyGoalHours] = useState(parseFloat(preferences.getItem('studyTrackerDailyGoal')) || 4);
+  const [goalColor, setGoalColor] = useState(preferences.getItem('studyTrackerGoalColor') || '#ffd700');
 
-  const [leftGif, setLeftGif] = useState(localStorage.getItem('studyTrackerLeftGif') || null);
-  const [rightGif, setRightGif] = useState(localStorage.getItem('studyTrackerRightGif') || null);
-  const [gifSize, setGifSize] = useState(localStorage.getItem('studyTrackerGifSize') || 100);
-  const [gifSpacing, setGifSpacing] = useState(localStorage.getItem('studyTrackerGifSpacing') || 20);
+  const [leftGif, setLeftGif] = useState(preferences.getItem('studyTrackerLeftGif') || null);
+  const [rightGif, setRightGif] = useState(preferences.getItem('studyTrackerRightGif') || null);
+  const [gifSize, setGifSize] = useState(preferences.getItem('studyTrackerGifSize') || 100);
+  const [gifSpacing, setGifSpacing] = useState(preferences.getItem('studyTrackerGifSpacing') || 20);
   const [showSettings, setShowSettings] = useState(false);
   const [syncStatus, setSyncStatus] = useState('offline');
 
   // --- AI Config & Custom Video State ---
-  const [aiEnabled, setAiEnabled] = useState(localStorage.getItem('studyTrackerAiEnabled') === 'true');
-  const [showPreview, setShowPreview] = useState(localStorage.getItem('studyTrackerShowPreview') === 'true');
-  const [customVideo, setCustomVideo] = useState(localStorage.getItem('studyTrackerCustomVideo') || null);
+  const [aiEnabled, setAiEnabled] = useState(preferences.getItem('studyTrackerAiEnabled') === 'true');
+  const [showPreview, setShowPreview] = useState(preferences.getItem('studyTrackerShowPreview') === 'true');
+  const [customVideo, setCustomVideo] = useState(preferences.getItem('studyTrackerCustomVideo') || null);
   const socketRef = useRef(null);
   const customVideoRef = useRef(customVideo);
 
@@ -76,6 +82,8 @@ function App() {
 
   // --- Timer & Session State ---
   const [sharedActive,setSharedActive] = useState(false);
+  const sharedRef=useRef(false);
+  useEffect(()=>{sharedRef.current=sharedActive;},[sharedActive]);
   const [isStudying, setIsStudying] = useState(false);
   const [startTime, setStartTime] = useState(null);
   const [elapsed, setElapsed] = useState(0);
@@ -516,8 +524,8 @@ function App() {
   }, []);
   useEffect(() => {
     if (!activeSemesterId) return;
-    const subscription = liveQuery(() => db.sessions.where('semesterId').equals(activeSemesterId).toArray())
-      .subscribe(rows => setSessions(rows.filter(row => !row.deletedAt).sort((a,b) => new Date(b.startTime) - new Date(a.startTime))));
+    const subscription = liveQuery(() => db.sessions.toArray())
+      .subscribe(rows => setSessions(countedSessions(rows).filter(row => row.semesterId===activeSemesterId).sort((a,b) => new Date(b.startTime) - new Date(a.startTime))));
     return () => subscription.unsubscribe();
   }, [activeSemesterId]);
   useEffect(() => { isStudyingRef.current = isStudying; }, [isStudying]);
@@ -552,24 +560,26 @@ function App() {
   }, [selectedDay]);
 
   useEffect(() => {
-      localStorage.setItem('studyTrackerColor', primaryColor); localStorage.setItem('studyTrackerAccent', accentColor); localStorage.setItem('studyTrackerBg', backgroundColor); localStorage.setItem('studyTrackerText', textColor);
-      localStorage.setItem('studyTrackerDailyGoal', dailyGoalHours); localStorage.setItem('studyTrackerGoalColor', goalColor);
-      if(leftGif) localStorage.setItem('studyTrackerLeftGif', leftGif); else localStorage.removeItem('studyTrackerLeftGif');
-      if(rightGif) localStorage.setItem('studyTrackerRightGif', rightGif); else localStorage.removeItem('studyTrackerRightGif');
-      localStorage.setItem('studyTrackerGifSize', gifSize); localStorage.setItem('studyTrackerGifSpacing', gifSpacing);
-  }, [primaryColor, accentColor, backgroundColor, textColor, dailyGoalHours, goalColor, leftGif, rightGif, gifSize, gifSpacing]);
+      preferences.setItem('studyTrackerColor', primaryColor); preferences.setItem('studyTrackerAccent', accentColor); preferences.setItem('studyTrackerBg', backgroundColor); preferences.setItem('studyTrackerText', textColor);
+      preferences.setItem('studyTrackerDailyGoal', dailyGoalHours); preferences.setItem('studyTrackerGoalColor', goalColor);
+      if(leftGif) preferences.setItem('studyTrackerLeftGif', leftGif); else preferences.removeItem('studyTrackerLeftGif');
+      if(rightGif) preferences.setItem('studyTrackerRightGif', rightGif); else preferences.removeItem('studyTrackerRightGif');
+      preferences.setItem('studyTrackerGifSize', gifSize); preferences.setItem('studyTrackerGifSpacing', gifSpacing);
+  }, [preferences, primaryColor, accentColor, backgroundColor, textColor, dailyGoalHours, goalColor, leftGif, rightGif, gifSize, gifSpacing]);
 
   useEffect(() => {
-      localStorage.setItem('studyTrackerAiEnabled', aiEnabled);
-      localStorage.setItem('studyTrackerShowPreview', showPreview);
-      if (customVideo) localStorage.setItem('studyTrackerCustomVideo', customVideo);
-      else localStorage.removeItem('studyTrackerCustomVideo');
+      preferences.setItem('studyTrackerAiEnabled', aiEnabled);
+      preferences.setItem('studyTrackerShowPreview', showPreview);
+      if (customVideo) preferences.setItem('studyTrackerCustomVideo', customVideo);
+      else preferences.removeItem('studyTrackerCustomVideo');
       
       if (socketRef.current && socketRef.current.connected) { socketRef.current.emit('set_config', { ai_enabled: aiEnabled, show_preview: showPreview }); }
-  }, [aiEnabled, showPreview, customVideo]);
+  }, [preferences, aiEnabled, showPreview, customVideo]);
 
   useEffect(() => {
-      const socket = io('http://127.0.0.1:5000', { transports: ['websocket', 'polling'], cors: { origin: "*" } });
+      if (!window.logitDesktop?.monitorKey || window.logitDesktop.testMode) return;
+      const socket = io('http://127.0.0.1:5000', { transports:['websocket','polling'],
+        auth: callback => window.logitDesktop.monitorKey().then(key=>callback({key})) });
       socketRef.current = socket;
       socket.on('connect', () => {
           console.log('🟢 Connected to Python AI Monitor');
@@ -577,7 +587,7 @@ function App() {
       });
 
       socket.on('distracted', (data) => {
-          if (isStudyingRef.current) {
+          if (isStudyingRef.current || sharedRef.current) {
               window.logitDesktop?.openVideoWindow(customVideoRef.current);
           }
       });
@@ -625,10 +635,10 @@ function App() {
   
   const fetchSemesters = async () => { const data = (await db.semesters.toArray()).filter(row => !row.deletedAt); setSemesters(data); const actives = data.filter(s => !s.archived); if (actives.length > 0 && !activeSemesterId) { setActiveSemesterId(actives[0].id); setPrevSemesterId(actives[0].id); } };
   const fetchSubjects = async (semId) => { const data = (await db.subjects.where('semesterId').equals(semId).toArray()).filter(row => !row.deletedAt); setSubjects(data); const savedId = selectionsRef.current[semId]; if (savedId && data.find(s => s.id === savedId)) { const sub = data.find(s => s.id === savedId); setSelectedSubject(sub.name); setSelectedSubjectId(sub.id); } else if (!(isStudyingRef.current && selectedSubjectIdRef.current)) { setSelectedSubject(""); setSelectedSubjectId(""); } };
-  const fetchSessions = async (semId) => { const data = (await db.sessions.where('semesterId').equals(semId).toArray()).filter(row => !row.deletedAt); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setSessions(data); };
+  const fetchSessions = async (semId) => { const data = countedSessions(await db.sessions.toArray()).filter(row=>row.semesterId===semId); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setSessions(data); };
   
   // --- Global fetcher ---
-  const fetchGlobalSessions = async () => { const data = (await db.sessions.toArray()).filter(row => !row.deletedAt); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setGlobalSessions(data); };
+  const fetchGlobalSessions = async () => { const data = countedSessions(await db.sessions.toArray()); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setGlobalSessions(data); };
 
   const fetchAssessments = async (subId) => { const data = (await db.assessments.where('subjectId').equals(subId).toArray()).filter(row => !row.deletedAt); setAssessments(data); };
   const fetchGrades = async (subId) => { const data = (await db.gradeEntries.where('subjectId').equals(subId).toArray()).filter(row => !row.deletedAt); setGradeEntries(data); };

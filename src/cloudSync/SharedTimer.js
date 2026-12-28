@@ -46,7 +46,7 @@ export default function SharedTimer({db,subject,tag,format,color,onActive}) {
       busy=true;
       try {
         const session = await loadSession();
-        if (!session || !db.registeredDevice) return;
+        if (!session || !db.registeredDevice) {online=false;return;}
         const client=createSupabaseClient();
         const before = saved;
         const command = saved.queue[0];
@@ -62,9 +62,12 @@ export default function SharedTimer({db,subject,tag,format,color,onActive}) {
           await save({...initial});
           return;
         }
-        const response = await client.timer(session,command || {});
+        const {localAt,...wire}=command || {};
+        if (command && !online && localAt) wire.p_offline_at=localAt;
+        const response = await client.timer(session,wire);
         if (disposed || writing || before!==saved) return;
         online=true;
+        if (!command && !saved.localOnly) setNotice('');
         sample={wall:Date.parse(response.serverTime),mono:performance.now()};
         const timer=response.timer?.timer_id ? response.timer : null;
         if (command) {
@@ -94,9 +97,13 @@ export default function SharedTimer({db,subject,tag,format,color,onActive}) {
       writing=true;
       try {
         const stamp = new Date(clock()).toISOString();
-        const command = {p_action:action,p_command:createStableId(),p_timer:action==='start'?createStableId():saved.timer.timer_id,
+        const command = {localAt:stamp,p_action:action,p_command:createStableId(),p_timer:action==='start'?createStableId():saved.timer.timer_id,
           p_revision:saved.timer?.revision || 0, p_offline_at:online && !saved.queue.length ? null : stamp};
-        if (action==='start') command.p_payload={subject:subject.name,subjectStableId:subject.stableId,tag};
+        if (action==='start') {
+          const semester=await db.semesters.get(subject.semesterId);
+          if (!semester || semester.deletedAt) throw new Error('Semester unavailable');
+          command.p_payload={subject:subject.name,subjectStableId:subject.stableId,semesterStableId:semester.stableId,tag};
+        }
         const timer=advance(saved.timer,command,stamp);
         await save({...saved,timer,queue:[...saved.queue,command]});
         setNotice('Waiting for timer sync');

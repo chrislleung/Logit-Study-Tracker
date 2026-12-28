@@ -2,8 +2,9 @@
 # A distinct build tree prevents reusing a renderer compiled with local Auth.
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath 'extraResources/distraction_detector.exe') {
-  throw 'This guest smoke must not start a camera helper.'
+  throw 'Unexpected legacy detector. Use the source build in dist/native.'
 }
+if (!(Test-Path -LiteralPath 'dist/native/distraction_detector/distraction_detector.exe')) { throw 'Run npm.cmd run build:detector first' }
 $run = [guid]::NewGuid().ToString('N')
 $env:BUILD_PATH = "dist/guest-renderer-$run"
 $env:LOGIT_GUEST_OUTPUT = "dist/guest-package-$run"

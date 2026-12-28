@@ -1,3 +1,5 @@
+import { initializeWorkspaceEncryption,unlockWorkspace,protectedWrite,backupGuest } from './workspaceSecurity';
+import { installPrivateIndexes } from './privateIndexes';
 import Dexie from 'dexie';
 import { ensureStableId } from './ids';
 import { createOutboxOperation } from './outbox';
@@ -27,6 +29,7 @@ const RELATIONSHIPS = {
 
 export function openWorkspaceDatabase(profile, accountId) {
   const database = new Dexie(`StudyTrackerDB-${workspaceName(profile, accountId)}`);
+  installPrivateIndexes(database);
   database.version(4).stores(TABLES);
   database.version(5).stores(TABLES);
   return database;
@@ -74,17 +77,22 @@ export async function migrateGuestWorkspace(source, profile, accountId, { onBack
   try {
     // First connection only. Locked tables are empty by design and are
     // repopulated from the vault. Never stage a fresh import into those tables.
-    if (await target.workspaceVault.get('workspace-vault')) {
+    const vault=await target.workspaceVault.get('workspace-vault');
+    if (vault && !vault.importing) {
       target.close();
       return { migrated: [], existingWorkspace: true };
     }
     const sourceRows = Object.fromEntries(await Promise.all(MIGRATION_ORDER.map(async entity => [entity, await source[entity].toArray()])));
     const backup = createMigrationBackup(sourceRows);
     if (onBackup) await onBackup(backup);
+    await initializeWorkspaceEncryption(target,accountId,null,true);
+    await unlockWorkspace(target,accountId);
+    await backupGuest(target,backup);
     const targetIds = Object.fromEntries(MIGRATION_ORDER.map(entity => [entity, new Map()]));
     const migrated = [];
     const workspaceId = workspaceName(profile, accountId);
-    await target.transaction('rw', ...Object.keys(TABLES).map(name => target[name]), async () => {
+    await protectedWrite(target, [], async () => {
+      await target.workspaceVault.update('workspace-vault',{importing:false});
       for (const entity of MIGRATION_ORDER) {
         for (const sourceRow of sourceRows[entity]) {
           const stableId = stableKey(entity, sourceRow);

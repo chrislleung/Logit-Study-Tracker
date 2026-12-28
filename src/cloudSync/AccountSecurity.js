@@ -1,7 +1,21 @@
+import {db} from '../db';
+import {readPrivateAsset,storePrivateAsset} from './workspaceSecurity';
 import React, { useState } from 'react';
 import {createSupabaseClient,loadSession,saveSession} from './supabaseClient';
 
 export default function AccountSecurity({session}) {
+  const [photo,setPhoto]=useState(null);
+  React.useEffect(()=>{readPrivateAsset(db,'portrait').then(setPhoto).catch(()=>setMessage('Profile photo unavailable'));},[]);
+  const upload=event=>{
+    const file=event.target.files[0];
+    if (!file || !['image/png','image/jpeg','image/webp'].includes(file.type) || file.size>2097152) return setMessage('Choose a PNG, JPEG or WebP under 2 MB.');
+    const reader=new FileReader();
+    reader.onload=async ()=>{
+      try {await storePrivateAsset(db,'portrait',reader.result);setPhoto(reader.result);}
+      catch {setMessage('Profile photo could not be saved.');}
+    };
+    reader.readAsDataURL(file);
+  };
   const metadata = session.user.user_metadata || {};
   const [profile,setProfile] = useState(metadata);
   const [factor,setFactor] = useState(session.user.factors?.find(f=>f.factor_type==='totp'));
@@ -43,6 +57,8 @@ export default function AccountSecurity({session}) {
   };
   return <fieldset disabled={busy} style={{display:'grid',gap:8,minWidth:0}}>
     <legend>Private profile</legend>
+    {photo && <img src={photo} width="64" height="64" alt="Profile" style={{borderRadius:'50%',objectFit:'cover'}}/>}
+    <label>Local profile photo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload}/></label>
     {Object.entries({display_name:'Display name',university:'University',program:'Academic program',bio:'Biography'}).map(([key,label]) =>
       <label key={key}>{label}<input maxLength={key==='bio'?500:100} style={{width:'96%'}} value={profile[key] || ''} onChange={e=>setProfile({...profile,[key]:e.target.value})}/></label>)}
     <button onClick={()=>act('profile')}>Save profile</button>

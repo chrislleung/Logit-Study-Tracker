@@ -18,9 +18,31 @@ export function finalizeTimer(timer, sessionId, at = new Date().toISOString()) {
 }
 
 export function findOverlaps(sessions = []) {
-  const sorted = [...sessions].filter(session => session.startTime && session.endTime).sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
-  const overlaps = [];
-  for (let i = 1; i < sorted.length; i++) if (new Date(sorted[i].startTime) < new Date(sorted[i - 1].endTime)) overlaps.push([sorted[i - 1], sorted[i]]);
+  const sorted = sessions.filter(row=>!row.deletedAt && Date.parse(row.endTime)>Date.parse(row.startTime))
+    .sort((a,b)=>Date.parse(a.startTime)-Date.parse(b.startTime) || String(a.stableId).localeCompare(String(b.stableId)));
+  const overlaps=[];
+  let active=[];
+  for (const row of sorted) {
+    active=active.filter(other=>Date.parse(other.endTime)>Date.parse(row.startTime));
+    for (const other of active) overlaps.push([other,row]);
+    active.push(row);
+  }
   return overlaps;
 }
 
+// Preserve the source rows for editing. Count the union of overlapping timer
+// intervals across the whole account before filtering down to one semester.
+export function countedSessions(rows) {
+  const active=rows.filter(row=>!row.deletedAt);
+  const timers=active.filter(row=>row.timerId).sort((a,b)=>Date.parse(a.startTime)-Date.parse(b.startTime) || String(a.stableId).localeCompare(String(b.stableId)));
+  let end=-Infinity;
+  const adjusted=new Map();
+  for (const row of timers) {
+    const start=Date.parse(row.startTime), stop=Date.parse(row.endTime);
+    if (!(stop>start)) continue;
+    const remaining=Math.max(0,Math.floor((stop-Math.max(end,start))/1000));
+    end=Math.max(end,stop);
+    if (remaining<row.durationSeconds) adjusted.set(row.stableId,{...row,recordedSeconds:row.durationSeconds,durationSeconds:remaining});
+  }
+  return active.map(row=>adjusted.get(row.stableId) || row);
+}

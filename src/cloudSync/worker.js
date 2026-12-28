@@ -106,7 +106,7 @@ export async function pushPending(db, session, client = createSupabaseClient()) 
       });
       pushed++;
     } catch (error) {
-      if (!db.__logitWorkspaceLocked) await db.syncOutbox.update(operationId,markOperationFailed(op));
+      if (!db.__logitWorkspaceLocked) await write(db,()=>db.syncOutbox.update(operationId,markOperationFailed(op)));
       throw error;
     }
   }

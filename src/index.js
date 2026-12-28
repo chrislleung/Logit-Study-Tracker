@@ -11,7 +11,7 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
 import { openWorkspaceDatabase } from './cloudSync/workspaceMigration';
-import { protectedWrite, initializeWorkspaceEncryption, unlockWorkspace, lockWorkspace, enableOfflineUnlock, disableOfflineUnlock, persistWorkspaceSnapshot, getWorkspaceSecurityStatus } from './cloudSync/workspaceSecurity';
+import { loadPreferences, protectedWrite, initializeWorkspaceEncryption, unlockWorkspace, lockWorkspace, enableOfflineUnlock, disableOfflineUnlock, persistWorkspaceSnapshot, getWorkspaceSecurityStatus } from './cloudSync/workspaceSecurity';
 
 // --- CHANGE THIS IMPORT ---
 import { HashRouter as Router } from 'react-router-dom'; 
@@ -19,6 +19,14 @@ import { HashRouter as Router } from 'react-router-dom';
 
 if (window.logitDesktop?.testMode) {
   window.__logitRecovery = {
+    read:async names => {
+      if (!db.__logitWorkspaceAccountId || db.__logitWorkspaceLocked) return null;
+      return db.transaction('r',names.map(name=>db[name]),async () => {
+        const result={};
+        for(const name of names) result[name]=await db[name].toArray();
+        return result;
+      });
+    },
     add:(entity,row) => addRecord(db,entity,row),
     edit:(entity,id,patch) => updateRecord(db,entity,id,patch),
     remove:(entity,id) => deleteRecord(db,entity,id),
@@ -62,7 +70,12 @@ if (window.logitDesktop?.testMode) {
     async snapshot(accountId) { return persistWorkspaceSnapshot(await getDatabase(accountId)); },
     async inspect(accountId) {
       const database = await getDatabase(accountId);
-      return { vault: await database.workspaceVault.get('workspace-vault'), sessions: await database.sessions.toArray(), outbox: await database.syncOutbox.toArray(), conflicts: await database.syncConflicts.toArray() };
+      const raw = await new Promise((resolve,reject)=>{
+        const request = database.backendDB().transaction('sessions').objectStore('sessions').getAll();
+        request.onsuccess=()=>resolve(request.result);
+        request.onerror=()=>reject(request.error);
+      });
+      return { raw, vault: await database.workspaceVault.get('workspace-vault'), sessions: await database.sessions.toArray(), outbox: await database.syncOutbox.toArray(), conflicts: await database.syncConflicts.toArray() };
     },
     async corrupt(accountId) {
       const database = await getDatabase(accountId);
@@ -92,7 +105,7 @@ function OfflineGate({ account }) {
     setBusy(true);
     try {
       await unlockWorkspace(db,account,pin);
-      renderApp();
+      await renderApp();
     } catch {
       setError('Unable to unlock. Check your credential and try again.');
       setTimeout(() => setBusy(false),2000);
@@ -127,14 +140,15 @@ async function mount() {
       return;
     }
   }
-  renderApp();
+  await renderApp();
 }
-function renderApp() {
+async function renderApp() {
+  const preferences=await loadPreferences(db,getProfileStorage('activeAccountId'));
   setActiveWorkspace(createWorkspaceDescriptor({ profile:getRuntimeProfile(), accountId:getProfileStorage('activeAccountId') }));
   root.render(
   <React.StrictMode>
     <Router>
-      <App />
+      <App preferences={preferences} />
     </Router>
   </React.StrictMode>
 );

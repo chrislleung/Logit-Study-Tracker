@@ -47,6 +47,10 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
     if (!userId) throw new Error('Supabase did not return a user identity');
     const savedSession = { ...nextSession, workspaceId: workspaceName(getRuntimeProfile(), userId) };
     await saveSession(savedSession);
+    if (!session) {
+      try { await migrateGuestWorkspace(database,getRuntimeProfile(),userId); }
+      catch (error) { await clearSession(); throw error; }
+    }
 
     setProfileStorage('activeAccountId', userId, getRuntimeProfile(), null);
 
@@ -67,7 +71,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
     if (recovery) {
       setPassword(''); setStep({type:'password',value}); setMessage('Choose a new password.'); return;
     }
-    if (!session) await migrateGuestWorkspace(database,getRuntimeProfile(),user.id);
+
     await finish({...value,user});
   };
 
@@ -177,7 +181,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
 
   const importExport = async event => {
     const file = event.target.files?.[0]; if (!file) return;
-    try { const data = parseWorkspace(await file.text(), 'json'); const result = await mergeWorkspace(database, data); setMessage(`Imported ${result.inserted} records; skipped ${result.skippedDuplicates} duplicates. Retained ${result.review} for review.`); }
+    try { if (file.size>32*1024*1024) throw new Error('File exceeds 32 MiB'); const data = parseWorkspace(await file.text(), file.name.toLowerCase().endsWith('.csv')?'csv':'json'); const result = await mergeWorkspace(database, data); setMessage(`Imported ${result.inserted} records; skipped ${result.skippedDuplicates} duplicates. Retained ${result.review} for review.`); }
     catch (error) { setMessage(`Import failed: ${error.message}`); }
     event.target.value = '';
   };
@@ -200,12 +204,16 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
             <input aria-label="Offline unlock credential" type="password" minLength="8" value={offlinePin} onChange={event => setOfflinePin(event.target.value)} placeholder="At least 8 characters" />
           </label>
           <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}><input type="checkbox" checked={offlineUnlockEnabled} onChange={event => configureOfflineUnlock(event.target.checked)} /> Allow offline unlock on this device</label>
-          <small style={{ display: 'block', marginTop: '5px', opacity: 0.75 }}>Recovery snapshots are encrypted. Open tables remain on disk; offline unlock never creates a cloud session.</small>
+          <small style={{ display: 'block', marginTop: '5px', opacity: 0.75 }}>Academic payloads are encrypted. Lookup keys remain on disk. offline unlock never creates a cloud session.</small>
         </div>
         {window.logitDesktop?.startGoogle && !session.user.identities?.some(i=>i.provider==='google') && <button disabled={google} onClick={() => googleStart(true)}>Link Google account</button>}
+        <h4>Data portability</h4>
+        <p>These plaintext exports include academic data. Store them privately.</p>
+        <button onClick={()=>downloadExport('json')}>Export JSON</button>
+        <button onClick={()=>downloadExport('csv')}>Export CSV</button>
         <h4>Import study records</h4>
         <p>New records sync to this account. Existing and deleted records are preserved.</p>
-        <label>Import JSON <input type="file" accept="application/json,.json" onChange={importExport}/></label>
+        <label>Import JSON or CSV <input type="file" accept="application/json,.json,.csv" onChange={importExport}/></label>
       </AccountSettings> : session ? <>
         <div style={{ marginBottom: '12px' }}>Signed in as <strong>{session.user?.email || 'account'}</strong></div>
         <button style={{width:'100%',padding:8,marginBottom:8}} onClick={() => setSettings(true)}>Account settings</button>
@@ -235,7 +243,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
         <div style={{ borderTop: `1px solid ${text}`, paddingTop: '8px', marginTop: '8px' }}>
           <strong>Data portability</strong>
           <div style={{ display: 'flex', gap: '5px', marginTop: '6px' }}><button onClick={() => downloadExport('json')}>Export JSON</button><button onClick={() => downloadExport('csv')}>Export CSV</button></div>
-          <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}>Import JSON <input type="file" accept="application/json,.json" onChange={importExport} /></label>
+          <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}>Import JSON or CSV <input type="file" accept="application/json,.json,.csv" onChange={importExport} /></label>
         </div>
       </>}
       {google && <button onClick={() => window.logitDesktop.cancelGoogle()}>Cancel Google sign-in</button>}

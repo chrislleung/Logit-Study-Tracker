@@ -42,6 +42,7 @@ async function main() {
     mark('inspect-open');
     const open = await call(instance.window, 'inspect', accountA);
     if (!open.vault?.ciphertext || open.vault.ciphertext.includes(sentinel) || !open.sessions.some(row => row.subject === sentinel)) throw new Error('Open workspace snapshot inspection failed');
+    if (!open.raw[0]?.ref || JSON.stringify(open.raw).includes(sentinel) || 'durationSeconds' in open.raw[0]) throw new Error('Open store contains academic payload');
     await call(instance.window, 'lock', accountA);
     const locked = await call(instance.window, 'inspect', accountA);
     if (locked.sessions.length || locked.outbox.length || locked.conflicts.length || locked.vault.ciphertext.includes(sentinel)) throw new Error('Locked workspace retained plaintext rows');
