@@ -11,3 +11,14 @@ To run the account panel against local Supabase, create an ignored `.env.local` 
 ## Hosted staging/production (manual, after review)
 
 Create separate Supabase projects, apply the migration files independently, configure exact site and callback URLs, enable only reviewed providers, configure SMTP, and verify RLS with two independent accounts. Never use a service-role key in the renderer and never point test profiles at production. Configure Storage cleanup and journal retention only after expiration tests pass.
+
+## Local recovery verification
+
+With the existing local stack running, use PowerShell from this worktree. No reset is needed.
+
+```powershell
+npx.cmd --offline --yes supabase@3.8.0 migration up --local
+Get-Content -Raw scripts/test-record-recovery.sql | docker exec -i supabase_db_logit-cloud-sync psql -U postgres -d postgres -v ON_ERROR_STOP=1
+```
+
+The transaction creates a synthetic identity, exercises the RPC and purger, then rolls back. Migration 004 requires pg_cron and registers logit-expire-records. Check cron.job_run_details for failures and monitor backlog before staging.
