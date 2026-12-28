@@ -93,10 +93,13 @@ function startPythonScript() {
     
     // SAFEGUARD: Check if the file actually exists
     if (!fs.existsSync(exePath)) {
-        dialog.showErrorBox(
-            "Missing AI Module", 
-            `Could not find the AI script at:\n${exePath}\n\nDid you put it in the extraResources folder before building?`
-        );
+        // The tracker must still open on installations without the optional helper.
+        void dialog.showMessageBox({
+          type: 'warning',
+          title: 'Focus monitoring unavailable',
+          message: 'The distraction detector is missing. Study tracking is still available.',
+          buttons: ['Continue']
+        });
         return;
     }
 

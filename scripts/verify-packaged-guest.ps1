@@ -1,0 +1,22 @@
+# Run from the repository root with installed development dependencies.
+# A distinct build tree prevents reusing a renderer compiled with local Auth.
+$ErrorActionPreference = 'Stop'
+if (Test-Path -LiteralPath 'extraResources/distraction_detector.exe') {
+  throw 'This guest smoke must not start a camera helper.'
+}
+$run = [guid]::NewGuid().ToString('N')
+$env:BUILD_PATH = "dist/guest-renderer-$run"
+$env:LOGIT_GUEST_OUTPUT = "dist/guest-package-$run"
+# Keep explicit empty config values in Node even under Windows PowerShell,
+# which removes environment variables when they are assigned an empty string.
+node -e "process.env.REACT_APP_SUPABASE_URL='';process.env.REACT_APP_SUPABASE_ANON_KEY='';require('react-scripts/scripts/build')"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$configPath = "dist/verify-guest-$run.json"
+$config = (Get-Content package.json -Raw | ConvertFrom-Json).build
+$config.directories.output = $env:LOGIT_GUEST_OUTPUT
+$config.files = @(@{from=$env:BUILD_PATH;to='build'},'node_modules/**/*','package.json')
+[IO.File]::WriteAllText((Join-Path $PWD $configPath), ($config | ConvertTo-Json -Depth 12))
+node_modules\.bin\electron-builder.cmd --config $configPath --win nsis --publish never
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+node scripts/electron-packaged-guest-smoke.js
+exit $LASTEXITCODE
