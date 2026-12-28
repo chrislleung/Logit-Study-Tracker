@@ -607,15 +607,15 @@ function App() {
       document.addEventListener('click', closeMenu); return () => document.removeEventListener('click', closeMenu);
   }, []);
   
-  const fetchSemesters = async () => { const data = await db.semesters.toArray(); setSemesters(data); const actives = data.filter(s => !s.archived); if (actives.length > 0 && !activeSemesterId) { setActiveSemesterId(actives[0].id); setPrevSemesterId(actives[0].id); } };
-  const fetchSubjects = async (semId) => { const data = await db.subjects.where('semesterId').equals(semId).toArray(); setSubjects(data); const savedId = selectionsRef.current[semId]; if (savedId && data.find(s => s.id === savedId)) { const sub = data.find(s => s.id === savedId); setSelectedSubject(sub.name); setSelectedSubjectId(sub.id); } else if (!(isStudyingRef.current && selectedSubjectIdRef.current)) { setSelectedSubject(""); setSelectedSubjectId(""); } };
-  const fetchSessions = async (semId) => { const data = await db.sessions.where('semesterId').equals(semId).toArray(); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setSessions(data); };
+  const fetchSemesters = async () => { const data = (await db.semesters.toArray()).filter(row => !row.deletedAt); setSemesters(data); const actives = data.filter(s => !s.archived); if (actives.length > 0 && !activeSemesterId) { setActiveSemesterId(actives[0].id); setPrevSemesterId(actives[0].id); } };
+  const fetchSubjects = async (semId) => { const data = (await db.subjects.where('semesterId').equals(semId).toArray()).filter(row => !row.deletedAt); setSubjects(data); const savedId = selectionsRef.current[semId]; if (savedId && data.find(s => s.id === savedId)) { const sub = data.find(s => s.id === savedId); setSelectedSubject(sub.name); setSelectedSubjectId(sub.id); } else if (!(isStudyingRef.current && selectedSubjectIdRef.current)) { setSelectedSubject(""); setSelectedSubjectId(""); } };
+  const fetchSessions = async (semId) => { const data = (await db.sessions.where('semesterId').equals(semId).toArray()).filter(row => !row.deletedAt); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setSessions(data); };
   
   // --- Global fetcher ---
-  const fetchGlobalSessions = async () => { const data = await db.sessions.toArray(); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setGlobalSessions(data); };
+  const fetchGlobalSessions = async () => { const data = (await db.sessions.toArray()).filter(row => !row.deletedAt); data.sort((a, b) => new Date(b.startTime) - new Date(a.startTime)); setGlobalSessions(data); };
 
-  const fetchAssessments = async (subId) => { const data = await db.assessments.where('subjectId').equals(subId).toArray(); setAssessments(data); };
-  const fetchGrades = async (subId) => { const data = await db.gradeEntries.where('subjectId').equals(subId).toArray(); setGradeEntries(data); };
+  const fetchAssessments = async (subId) => { const data = (await db.assessments.where('subjectId').equals(subId).toArray()).filter(row => !row.deletedAt); setAssessments(data); };
+  const fetchGrades = async (subId) => { const data = (await db.gradeEntries.where('subjectId').equals(subId).toArray()).filter(row => !row.deletedAt); setGradeEntries(data); };
 
   useEffect(() => {
     let stopped = false;

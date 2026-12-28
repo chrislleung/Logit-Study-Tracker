@@ -25,7 +25,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Hybrid media transfer | Not started | WebRTC/fallback/expiration/cleanup pending |
 | Sync Center/account UI | In progress | Guest/account panel and status indicator integrated; full Sync Center/conflict UI pending |
 | CSV/JSON portability/importer | In progress | JSON import/merge and JSON/CSV export integrated in account panel; CSV import mapping and hidden Electron profile importer pending |
-| Comprehensive E2E/fault/security tests | In progress | Secure-session, Playwright launch/isolation, and authenticated two-instance UI migration, bidirectional log-save, backend ownership, and restart acceptance are green; browser-context, backend-engine, offline/edit/conflict, and workspace-encryption matrices remain pending |
+| Comprehensive E2E/fault/security tests | In progress | Secure-session, Playwright launch/isolation, authenticated two-instance UI migration, bidirectional UI edit/delete, scoped offline replay, backend tombstones, and restart acceptance are green; browser-context, conflict, and workspace-encryption matrices remain pending |
 | Hosted staging/production setup | Awaiting hosted verification | No hosted project or credentials authorized/used |
 
 ## Current verification
@@ -34,11 +34,11 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 * Production React build: passed.
 * Local Supabase CLI: 3.8.0; Docker stack started; migration reset passed.
 * Synthetic local backend smoke: authenticated RPC accepted, owner read returned one row, second-account read returned zero rows, direct REST insert was denied.
-* Authenticated Electron acceptance: two isolated instances created/sign-in to one synthetic account through the UI, migrated 100h + 20h guest data, created one study log on each device through the UI, converged to 122h/7 sessions per device, matched 122h/11 backend records, verified stable identities, and preserved the result across restart with zero pending outbox operations.
+* Authenticated Electron acceptance: two isolated instances created/sign-in to one synthetic account through the UI, migrated 100h + 20h guest data, created and edited logs in both directions, deleted logs, replayed add/edit/delete mutations while one instance was offline across restart, then converged to 115h/7 active sessions with 9 stored rows (2 tombstones) per device, matched the backend, and finished with zero pending outbox operations.
 
 ## Ordered execution roadmap
 
-1. **Continuous synchronization and fault recovery — current.** Files: `src/cloudSync/persistence.js`, `worker.js`, `scripts/electron-playwright-sync-acceptance.js`. Acceptance: UI edits/deletes, offline restart, timeout/lost-response retries, exact identities, relationships, and totals converge without duplication. Verified: migration, bidirectional UI-created logs, backend ownership, and restart. Next: add scoped network interception and UI edit/delete flows.
+1. **Continuous synchronization and fault recovery — current.** Files: `src/cloudSync/persistence.js`, `worker.js`, `scripts/electron-playwright-sync-acceptance.js`. Acceptance: UI edits/deletes, scoped offline restart, exact identities, relationships, tombstone retention, and totals converge without duplication. Verified: migration, bidirectional UI edits/deletes, offline replay across restart, backend ownership, and restart. Next: timeout/lost-response retry coverage and same-field conflict resolution.
 2. **Encrypted academic workspaces and offline unlocking — blocked by implementation gap.** Files: `src/db.js`, `src/cloudSync/profile.js`, new workspace-key module. Acceptance: ciphertext at rest, lock/restart, PIN/OS unlock, account isolation, preserved pending changes. Verified: only encrypted auth-session storage. Next: design key lifecycle and integrate encryption before the Sync Center.
 3. **Authentication and device security — in progress.** Files: `src/cloudSync/supabaseClient.js`, Electron auth IPC/preload, backend lifecycle migrations. Acceptance: PKCE/OAuth callback validation, recovery/passwordless, MFA, device registration/revocation. Verified: password signup/sign-in and secure session persistence. Next: device registry/revocation enforcement.
 4. **Account settings and Sync Center — pending.** Files: `src/App.js`, `AccountPanel.js`, new Sync Center components. Acceptance: profile/switching, pending/failed/conflict/migration/deletion queues with real resolution actions. Verified: guest/account panel only. Next: conflict list and resolution controls.
@@ -48,7 +48,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 8. **Remaining backend infrastructure — in progress.** Files: `supabase/migrations`, RLS/RPC, lifecycle/cleanup jobs. Acceptance: deletion recovery, cleanup, telemetry/entitlement/future collaboration foundations, adversarial RLS. Verified: local migration/RPC/RLS smoke. Next: tombstone recovery RPC and cleanup tests.
 9. **Release verification — pending.** Files: scripts, packaging config, deployment docs. Acceptance: browser-context/engine fault injection, dependency audit, packaged Windows runtime, hosted staging, rollback. Verified: production build and local Electron smoke. Next: package verification after sync fault matrix.
 
-**Next actionable task:** extend the passing Electron acceptance with actual course/session edits and scoped Supabase request aborts, then implement and verify tombstone recovery before starting workspace encryption.
+**Next actionable task:** implement and verify tombstone recovery/restore UX and 30-day cleanup coverage, then add same-field conflict resolution/UI coverage before starting workspace encryption.
 
 ## Release blockers
 

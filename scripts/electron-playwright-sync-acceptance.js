@@ -109,18 +109,60 @@ async function signIn(window, email, password) {
   await window.getByRole('button', { name: new RegExp(email) }).waitFor({ timeout: 15000 });
 }
 
-async function addStudyLog(window, hours) {
+async function addStudyLog(window, hours, day = 1) {
   await window.getByText('Tracker', { exact: true }).click();
   await window.getByRole('button', { name: '+ Add Log' }).click();
   const modal = window.locator('.modal-overlay:has(input[type="datetime-local"]) .modal-content');
   await modal.waitFor();
-  const start = new Date(Date.UTC(2026, 5, 1, 10, 0, 0));
+  const start = new Date(Date.UTC(2026, 5, day, 10, 0, 0));
   const end = new Date(start.getTime() + hours * 3600000);
   const fields = modal.locator('input[type="datetime-local"]');
   await fields.nth(0).fill(start.toISOString().slice(0, 16));
   await fields.nth(1).fill(end.toISOString().slice(0, 16));
   await modal.getByRole('button', { name: 'Save' }).click();
   await modal.waitFor({ state: 'hidden' });
+}
+
+async function editLogByDate(window, month, day, hours, year = 2026) {
+  await window.reload();
+  await window.waitForLoadState('domcontentloaded');
+  await window.getByText('Calendar', { exact: true }).waitFor({ timeout: 15000 });
+  await window.getByText('Tracker', { exact: true }).click();
+  await window.getByRole('button', { name: /Session History/ }).click();
+  await window.locator('#session-history-content').waitFor({ timeout: 15000 });
+  const dateText = `${month}/${day}/${year}`;
+  const row = window.locator('#session-history-content tbody tr').filter({ hasText: dateText }).first();
+  if (await row.count() === 0) throw new Error(`No editable session for ${dateText}: ${await window.locator('#session-history-content').innerText().catch(() => '<history unavailable>')}`);
+  if (await row.locator('button').count() === 0) throw new Error(`Session row has no action buttons for ${dateText}: ${await row.innerText()}`);
+  await row.locator('button').first().click();
+  const modal = window.locator('.modal-overlay:has(input[type="datetime-local"]) .modal-content');
+  const fields = modal.locator('input[type="datetime-local"]');
+  const start = new Date(Date.UTC(year, month - 1, day, 10, 0, 0));
+  const end = new Date(start.getTime() + hours * 3600000);
+  await fields.nth(0).fill(start.toISOString().slice(0, 16));
+  await fields.nth(1).fill(end.toISOString().slice(0, 16));
+  await modal.getByRole('button', { name: 'Save' }).click();
+  await modal.waitFor({ state: 'hidden' });
+}
+
+async function deleteLogByDate(window, month, day, year = 2026) {
+  await window.reload();
+  await window.waitForLoadState('domcontentloaded');
+  await window.getByText('Calendar', { exact: true }).waitFor({ timeout: 15000 });
+  await window.getByText('Tracker', { exact: true }).click();
+  await window.getByRole('button', { name: /Session History/ }).click();
+  await window.locator('#session-history-content').waitFor({ timeout: 15000 });
+  const row = window.locator('#session-history-content tbody tr').filter({ hasText: `${month}/${day}/${year}` }).first();
+  if (await row.count() === 0) throw new Error(`No deletable session for ${month}/${day}/${year}: ${await window.locator('#session-history-content').innerText().catch(() => '<history unavailable>')}`);
+  if (await row.locator('button').count() < 2) throw new Error(`Session row has no delete button for ${month}/${day}/${year}: ${await row.innerText()}`);
+  await row.locator('button').nth(1).click();
+  await window.getByRole('button', { name: 'OK' }).click();
+}
+
+async function setSupabaseOffline(application, offline) {
+  const context = application.context();
+  if (offline) await context.route(`${supabaseUrl}/**`, route => route.abort('internetdisconnected'));
+  else await context.unroute(`${supabaseUrl}/**`);
 }
 
 async function readWorkspace(window) {
@@ -145,10 +187,12 @@ async function readWorkspace(window) {
       }
     });
     database.close();
+    const activeSessions = result.sessions.filter(row => !row.deletedAt);
     return {
       accountId,
       ...result,
-      totalSeconds: result.sessions.reduce((sum, row) => sum + Number(row.durationSeconds || 0), 0),
+      activeSessions,
+      totalSeconds: activeSessions.reduce((sum, row) => sum + Number(row.durationSeconds || 0), 0),
       pending: result.syncOutbox.filter(row => ['pending', 'retry'].includes(row.status)).length,
       checkpoint: result.syncCheckpoints[0] || null
     };
@@ -164,6 +208,17 @@ async function waitForConvergence(a, b, expectedSeconds) {
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   throw new Error(`Timed out waiting for convergence: ${JSON.stringify(latest)}`);
+}
+
+async function waitForLocal(window, expectedSeconds, expectedPending) {
+  const deadline = Date.now() + 15000;
+  let latest;
+  while (Date.now() < deadline) {
+    latest = await readWorkspace(window);
+    if (latest.totalSeconds === expectedSeconds && (expectedPending === undefined || latest.pending === expectedPending)) return latest;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error(`Timed out waiting for local state: ${JSON.stringify(latest)}`);
 }
 
 async function queryBackend(userId) {
@@ -196,19 +251,48 @@ async function main() {
     const afterA = await waitForConvergence(a, b, 121 * 3600);
     const addedOnA = afterA[0].sessions.filter(row => !workspaces[0].sessions.some(previous => previous.stableId === row.stableId));
     if (addedOnA.length !== 1 || addedOnA[0].durationSeconds !== 3600) throw new Error('Device A study log did not persist with a stable identity');
-    await addStudyLog(b.window, 1);
+    await addStudyLog(b.window, 1, 2);
     const afterB = await waitForConvergence(a, b, 122 * 3600);
     const stableIds = afterB.map(value => value.sessions.filter(row => !row.deletedAt).map(row => row.stableId).sort().join('|'));
     if (stableIds[0] !== stableIds[1]) throw new Error('Bidirectional study-log identities did not converge');
+
+    await editLogByDate(a.window, 6, 1, 2);
+    await waitForConvergence(a, b, 123 * 3600);
+    await editLogByDate(b.window, 6, 2, 3);
+    await waitForConvergence(a, b, 125 * 3600);
+    await deleteLogByDate(b.window, 6, 2);
+    const afterDelete = await waitForConvergence(a, b, 122 * 3600);
+    if (afterDelete.some(value => value.activeSessions.length !== 6 || value.sessions.length !== 7)) throw new Error('UI delete did not retain exactly one local tombstone');
+
+    await setSupabaseOffline(b.app, true);
+    await addStudyLog(b.window, 4, 3);
+    await editLogByDate(b.window, 1, 2, 4);
+    await deleteLogByDate(b.window, 1, 1);
+    const offlineLocal = await waitForLocal(b.window, 110 * 3600, undefined);
+    if (offlineLocal.pending === 0) throw new Error('Offline UI mutations did not enter the sync outbox');
+    await a.app.close();
+    await b.app.close();
+    [a, b] = await Promise.all([launch(profileA), launch(profileB)]);
+    await setSupabaseOffline(b.app, true);
+    const restartedOffline = await waitForLocal(b.window, 110 * 3600, undefined);
+    if (restartedOffline.pending === 0) throw new Error('Offline pending mutations did not survive restart');
+    await addStudyLog(a.window, 5, 4);
+    await waitForLocal(a.window, 127 * 3600, undefined);
+    await setSupabaseOffline(b.app, false);
+    const reconnected = await waitForConvergence(a, b, 115 * 3600);
+    if (reconnected.some(value => value.activeSessions.length !== 7 || value.sessions.length !== 9)) throw new Error('Offline replay produced duplicate or missing session records');
+
     await Promise.all([a.app.close(), b.app.close()]);
     [a, b] = await Promise.all([launch(profileA), launch(profileB)]);
-    const restarted = await waitForConvergence(a, b, 122 * 3600);
+    const restarted = await waitForConvergence(a, b, 115 * 3600);
     const backend = await queryBackend(workspaces[0].accountId);
-    const backendSeconds = backend.filter(row => row.entity === 'sessions').reduce((sum, row) => sum + Number(row.payload?.durationSeconds || 0), 0);
-    if (backendSeconds !== 122 * 3600) throw new Error(`Backend total was ${backendSeconds / 3600}h`);
-    if (backend.filter(row => row.entity === 'sessions').length !== 7) throw new Error('Backend session count did not preserve both historical datasets and two new logs');
-    if (restarted[0].sessions.length !== 7 || restarted[1].sessions.length !== 7) throw new Error('Restart duplicated or lost synchronized study logs');
-    console.log(JSON.stringify({ ok: true, scenario: 'authenticated-two-instance-bidirectional-study-log-save', email, accountId: workspaces[0].accountId, local: restarted.map(value => ({ totalHours: value.totalSeconds / 3600, sessions: value.sessions.length, pending: value.pending, cursor: value.checkpoint.cursor })), backend: { totalHours: backendSeconds / 3600, records: backend.length } }));
+    const backendSessions = backend.filter(row => row.entity === 'sessions');
+    const backendActive = backendSessions.filter(row => !row.deleted_at);
+    const backendSeconds = backendActive.reduce((sum, row) => sum + Number(row.payload?.durationSeconds || 0), 0);
+    if (backendSeconds !== 115 * 3600) throw new Error(`Backend active total was ${backendSeconds / 3600}h`);
+    if (backendSessions.length !== 9 || backendSessions.filter(row => row.deleted_at).length < 2) throw new Error(`Backend did not retain session tombstones: ${JSON.stringify(backendSessions.map(row => ({ recordId: row.record_id, deletedAt: row.deleted_at, duration: row.payload?.durationSeconds })))}`);
+    if (restarted.some(value => value.activeSessions.length !== 7 || value.sessions.length !== 9)) throw new Error('Restart duplicated or lost synchronized study logs');
+    console.log(JSON.stringify({ ok: true, scenario: 'authenticated-two-instance-ui-edit-delete-offline-replay', email, accountId: workspaces[0].accountId, local: restarted.map(value => ({ totalHours: value.totalSeconds / 3600, activeSessions: value.activeSessions.length, storedSessions: value.sessions.length, pending: value.pending, cursor: value.checkpoint.cursor })), backend: { activeTotalHours: backendSeconds / 3600, sessionRows: backendSessions.length, tombstones: backendSessions.filter(row => row.deleted_at).length, records: backend.length } }));
   } finally {
     await Promise.all([a?.app.close().catch(() => {}), b?.app.close().catch(() => {})]);
     fs.rmSync(profileA, { recursive: true, force: true });
