@@ -63,3 +63,5 @@ Encrypted academic workspaces/offline unlock, account switching hardening, broad
 - b367b4d integrated the global account menu, settings, Sync Center, atomic protected writes and extended acceptance. Both profiles reached 127 hours and remote revocation passed.
 
 Next, add an Electron case where one user deletes a course or assignment while the other edits it, then test parent-first recovery on both profiles and rejection of an intervening third edit during resolution. Continue with main-process verified login, Google PKCE, verification and recovery callbacks and TOTP. Remaining milestones and gates above still apply.
+
+**Remote checkpoint (2026-12-28)** Verified origin/cloud-sync at b5a1b60 after a normal push from e91f15e. This includes 874fd09 and all implementation and verification commits listed above. No merge, deployment or release was performed.
