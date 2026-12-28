@@ -9,3 +9,8 @@
 
 Client timestamps do not order writes. Server record versions and the committed journal revision do. Lost realtime events are harmless because reconnect always performs cursor catch-up. Retries use exponential backoff with jitter and bounded concurrency (the worker is not activated until the authentication adapter is available).
 
+## Version checks and recovery (migration 004)
+
+The renderer polls every five seconds with one sync pass at a time. Each local row keeps its acknowledged version and base payload in _sync. The outbox separates this base from the wire payload. Null versions permit creation only. The RPC serializes writes per account through commit, returns the original journal result on operation replay, and denies direct client table writes. A stale write fetches the latest row and remaps parent identifiers before comparing fields. A resolution uses the displayed version, so another write can cause a fresh conflict. Older rows without a base require conservative review.
+
+Delete requests use a non-null timestamp as a signal. The server supplies the actual time. Only an explicit _restore mutation matching the tombstone version can revive it before 720 hours. Cleanup journals payload removal, preserving owner, entity, ID, version and timestamps. A ten-minute cron job processes up to 500 rows per run. Backlogs can delay content removal. This does not expire offline copies or provider backups.

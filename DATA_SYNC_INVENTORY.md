@@ -13,3 +13,4 @@
 
 Legacy auto-increment IDs are retained for local compatibility. Stable IDs and durable legacy mappings are required before cloud migration is enabled for existing installations.
 
+Local _sync metadata contains the last acknowledged payload and server version for three-way comparison. basePayload, revisions and conflict candidates are private local state. The mutation serializer strips _sync. Historical outbox and conflict rows can retain values after server expiration and need a local retention policy.

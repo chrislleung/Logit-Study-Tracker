@@ -25,3 +25,4 @@ The sync protocol uses an idempotent operation ID, account-scoped record key, se
 
 No hosted project, credentials, real data, OAuth provider, SMTP provider, Storage bucket, or production profile was touched. No real user data is included in this branch. Google/Apple, MFA, media transfer, shared timers, and account UI require the next implementation slices and external configuration.
 
+The account menu now lives in the global header. SyncCenter.js observes Dexie conflicts, queue counts and deleted rows. The app mounts after authenticated vault recovery. See SYNC_PROTOCOL.md for mutation and cleanup behavior and SECURITY_MODEL.md for the on-disk boundaries.

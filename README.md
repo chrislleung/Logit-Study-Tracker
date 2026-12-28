@@ -121,3 +121,7 @@ Pull requests are welcome! For major changes, please open an issue first to disc
 ## 📄 License
 
 [MIT](https://choosealicense.com/licenses/mit/)
+
+## Cloud-sync development branch
+
+Use isolated synthetic profiles only. Open **Account settings** from the top-right menu to set an offline credential or revoke another session?s sync access. Choose **Sync Center** to review conflicting values or restore deleted records. Restore the parent semester or class first. See [local setup](SUPABASE_SETUP.md) and [verification limits](VERIFICATION_REPORT.md) before testing.

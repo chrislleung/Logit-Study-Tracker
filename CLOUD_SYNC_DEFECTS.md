@@ -15,3 +15,11 @@ Updated: 2026-12-27. This register records defects found during the continuation
 ## Resolved harness note
 
 The Playwright `_electron.launch` harness initially hit a host GPU renderer failure (exit code 49). The test-only launch now places `--disable-gpu`, `--in-process-gpu`, and `--no-sandbox` before the application path, unsets inherited `ELECTRON_RUN_AS_NODE`, and loads the built renderer through a tightly gated `--logit-test-build` path. These switches are confined to test launches; production BrowserWindow security settings were not weakened.
+
+## Concurrent editing and restart
+
+Baseline 874fd09 showed an empty Session History during the authenticated run. Rendering previously raced vault cleanup. Mount now waits for recovery, sessions observe Dexie, and automation waits for the date row. Missing base versions also allowed silent overwrites. Rejected mutations previously lacked the remote candidate and pull could replace the local row. Migration 004 and worker reconciliation address both paths. The first transaction-bound snapshot implementation failed after offline PIN unlock because it requested a signed-in key. The unlocked database now holds the key in memory until lock.
+
+Reading the same server revision on push rejection and journal pull used to regenerate the conflict revision and clear a partially completed form. Identical revisions now preserve the choice, and a new version still invalidates stale decisions. Account startup also waits for an initialized schema before seeding fixtures. The account settings test waits for encrypted PIN setup to finish before checking the box state.
+
+The current worktree lacks extraResources/distraction_detector.exe. A synchronous missing-module dialog prevented the packaged tracker from opening. The warning now uses the asynchronous message box. A successful installer build alone cannot verify that feature.

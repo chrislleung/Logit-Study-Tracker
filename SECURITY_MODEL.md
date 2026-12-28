@@ -47,3 +47,13 @@ ID alone is not authorization. Offline unlocking uses PBKDF2-HMAC-SHA-256 with
 210,000 iterations and a random 128-bit salt, then AES-GCM wrapping with a
 random 96-bit nonce. Failed authentication, wrong credentials, context changes,
 and ciphertext modification are rejected.
+
+## Recovery boundary after migration 004
+
+For initialized account databases, protectedWrite includes academic edits, class operations, conflict decisions, acknowledgment and pull transactions with encrypted vault replacement. Dexie.waitFor keeps cryptographic work inside the transaction. Network fetches occur outside it. Snapshot encryption is proportional to workspace size. Measure large profiles before release. Private IPC checks the main frame, key creation requires a matching stored session and refuses replacement, and renderer key deletion is removed. The session still originates in the renderer. Independent main-process authentication validation remains necessary.
+
+The open IndexedDB tables, base values, operation history and conflicts can contain private plaintext. Recovery snapshots do not protect these from a compromised OS account. No physical erasure guarantee applies. Legacy migration, file and backup paths need separate protection. Offline PIN validation is required on reload. A UI delay alone cannot prevent offline guessing against copied data.
+
+## Session revocation
+
+Migration 005 derives device keys from the authenticated session_id claim. Supplied labels and platform names are display information. Revocation restricts Logit record and journal reads and the mutation RPC, persists across token refresh, and prevents re-registration by the same session. The private underlying routine has no ordinary client execute grant. A new successful login creates a new session. Revoking Logit sync access does not invalidate Supabase Auth tokens globally, stop an already committed request, remove local files, or revoke offline PIN access. Require independent checks for each future backend surface.
