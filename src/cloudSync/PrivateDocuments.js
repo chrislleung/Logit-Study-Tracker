@@ -62,7 +62,7 @@ export default function PrivateDocuments({database,media,exchange}) {
   }
   return <section>
     <h4>Private documents</h4>
-    <p>PDFs are encrypted locally. Making a PDF available shares its name, size and hash with your account. Other signed-in devices can request a copy. Originals and exported copies remain outside Logit. Only open files you trust.</p>
+    <p>PDFs are encrypted locally. Making a PDF available shares its name, size and hash with your account. Other signed-in devices can request a copy. If direct transfer fails, Logit uses private temporary Storage for up to one hour from the request. Originals and exported copies remain outside Logit. Only open files you trust.</p>
     <label className="custom-file-upload">Save local PDF<input type="file" accept=".pdf" disabled={busy || !files} onChange={add}/></label>
     {files?.map(file=><div key={file.id} style={{overflowWrap:'anywhere'}}>
       {file.name} ({file.size} bytes)

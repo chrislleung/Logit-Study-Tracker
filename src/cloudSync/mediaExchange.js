@@ -54,6 +54,8 @@ function iceServers() {
 export function startExchange(db,account,update) {
   const config=getSupabaseConfig();
   const peers=new Map();
+  const fallback=new Map();
+  const started=new Map();
   let stopped=false,polling=false,timer;
   let state={files:[],tickets:[],progress:{}};
   function publish(patch) {
@@ -77,6 +79,43 @@ export function startExchange(db,account,update) {
   }
   function progress(id,label) {
     publish({progress:{...state.progress,[id]:label}});
+  }
+  async function storage(ticket,operation,body) {
+    const session=await loadSession();
+    if (stopped || session?.user?.id!==account || db.__logitWorkspaceLocked) throw Error();
+    const response=await fetch(config.url+'/functions/v1/logit-media?'+new URLSearchParams({ticket:ticket.id,operation}),{
+      method:'POST',body,cache:'no-store',signal:AbortSignal.timeout(20000),
+      headers:{apikey:config.anonKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/octet-stream'}
+    });
+    if (!response.ok || stopped) throw Error();
+    return response;
+  }
+  async function viaStorage(ticket,source) {
+    const {id}=ticket;
+    check(ticket);
+    if (fallback.get(id)>Date.now()) return;
+    close(id);
+    fallback.set(id,Date.now()+7000);
+    if (source) {
+      progress(id,'Uploading temporary copy');
+      const record=await readDocument(db,ticket.media_id);
+      if (record.hash!==ticket.digest) throw Error();
+      await storage(ticket,'upload',record.bytes);
+      progress(id,'Awaiting verified receipt');
+      fallback.set(id,Infinity);
+    } else {
+      progress(id,'Waiting for temporary copy');
+      await window.logitDesktop.developmentSpace(ticket.bytes);
+      const response=await storage(ticket,'download');
+      const bytes=new Uint8Array(await response.arrayBuffer());
+      await rpc('authorize',{id});
+      await save(db,ticket,bytes);
+      await rpc('received',{id,digest:ticket.digest});
+      publish({receipt:'Verified Storage receipt · '+ticket.filename});
+      window.dispatchEvent(new Event('logit-documents'));
+      try { await storage(ticket,'cleanup'); }
+      catch { publish({receipt:'Verified Storage receipt · '+ticket.filename+' · cleanup queued'}); }
+    }
   }
   async function connect(ticket,source) {
     const {id,bytes:size}=ticket;
@@ -146,20 +185,29 @@ export function startExchange(db,account,update) {
       if (stopped) return;
       publish({...result,offline:false});
       for (const id of peers.keys()) if (!result.tickets.some(t=>t.id===id)) close(id);
+      for (const id of started.keys()) {
+        if (result.tickets.some(t=>t.id===id)) continue;
+        started.delete(id);fallback.delete(id);
+      }
       for (const ticket of result.tickets) {
         const {id}=ticket;
         const source=ticket.source===result.device;
         const peer=peers.get(id);
+        if (!started.has(id)) started.set(id,Date.now());
         try {
-          if (peer) {
-            if (Date.now()-peer.started>60000) throw Error();
+          const elapsed=Date.now()-started.get(id);
+          if (fallback.has(id) || state.progress[id]==='Interrupted' ||
+              (elapsed>20000 && !peer?.pc.remoteDescription) || elapsed>60000 ||
+              (elapsed>20000 && peer?.pc.connectionState!=='connected')) {
+            await viaStorage(ticket,source);
+          } else if (peer) {
             if (source && ticket.answer && !peer.pc.remoteDescription)
               await peer.pc.setRemoteDescription({type:'answer',sdp:ticket.answer});
           } else if (!state.progress[id] && (source || ticket.offer)) {
             if (source ? ticket.offer : ticket.answer) throw Error();
             await connect(ticket,source);
           }
-        } catch { close(id);progress(id,'Interrupted'); }
+        } catch { close(id);progress(id,fallback.has(id)?'Waiting for Storage · retrying':'Interrupted'); }
       }
     } catch {
       for (const id of peers.keys()) close(id);

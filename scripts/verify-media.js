@@ -14,8 +14,19 @@ module.exports=async function verify(a,b,email) {
     await Promise.all([settings(source),settings(recipient)]);
     await source.getByLabel('Save local PDF').setInputFiles({name,mimeType:'application/pdf',buffer});
     await click(source,'Make PDF available');
+    const storage=process.argv.includes('--storage');
+    if (storage) {
+      // Real Chromium ICE, restricted to relay candidates without TURN.
+      for (const page of [source,recipient]) await page.evaluate(()=>{
+        const Native=window.RTCPeerConnection;
+        window.RTCPeerConnection=class extends Native {
+          constructor(){super({iceTransportPolicy:'relay',iceServers:[]});}
+        };
+      });
+    }
+    const method=storage?'Storage':'WebRTC';
     await click(recipient,'Request PDF');
-    await recipient.getByText('Verified WebRTC receipt · '+name).waitFor({timeout:50000});
+    await recipient.getByText('Verified '+method+' receipt · '+name).waitFor({timeout:80000});
     await recipient.reload();
     await settings(recipient);
     await recipient.context().setOffline(true);
@@ -43,7 +54,7 @@ module.exports=async function verify(a,b,email) {
     assert.equal(raw.length,1);
     assert.ok(raw[0].ciphertext);
     assert.doesNotMatch(JSON.stringify(raw),/exchange-check|offline sentinel|JVBERi/);
-    console.log('WebRTC receipt, reload, offline export, SHA-256 and encrypted PDF envelope passed',result.size);
+    console.log(method+' receipt, reload, offline export, SHA-256 and encrypted PDF envelope passed',result.size);
   } catch (e) {
     for (const page of [source,recipient]) console.error((await page.locator('body').innerText()).slice(0,1500));
     throw e;
