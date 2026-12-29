@@ -15,6 +15,11 @@ module.exports=async function verify(page,email,password,restart,disrupt) {
   for (const mode of ['keep','remove']) {
     await account().click();
     await click('Account settings');
+    if (mode==='keep' && process.argv.includes('--archive')) {
+      await page.getByLabel('Attach to class').selectOption('subject-device-a');
+      await page.getByLabel('Save attachment').setInputFiles({name:'independent.txt',mimeType:'text/plain',buffer:Buffer.from('independent test body')});
+      await page.getByText('Verified and saved on this device.').waitFor();
+    }
     await page.getByText('Delete account',{exact:true}).click();
     await page.getByLabel('Local data on deletion').selectOption(mode);
     if (mode==='keep') {
@@ -92,6 +97,28 @@ module.exports=async function verify(page,email,password,restart,disrupt) {
           data.syncOutbox.every(op=>op.status==='complete');
       });
       console.log('Verified detached archive and recovered 100 hours');
+      if (process.argv.includes('--archive')) {
+        await account().click();
+        await click('Account settings');
+        await page.getByText('Recover independent archive media').click();
+        const preview=value=>page.getByLabel('Preview archive media').setInputFiles({name:'copy.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+        const tampered=structuredClone(data);
+        Object.values(tampered.assets).find(v=>v?.name==='independent.txt').hash='0'.repeat(64);
+        await preview(tampered);
+        await page.getByText('File verification failed.').waitFor();
+        await preview(data);
+        await page.getByText('independent.txt · Class · device-a subject').waitFor();
+        await click('Recover missing media');
+        await page.getByText('Recovered 1 new media versions.').waitFor();
+        await page.getByText('Class · device-a subject',{exact:true}).waitFor();
+        await preview(data);
+        await page.getByText('independent.txt · Already saved').waitFor();
+        await click('Recover missing media');
+        await page.getByText('Recovered 0 new media versions.').waitFor();
+        await click('Back');
+        await account().click();
+        console.log('PASS independent attachment, tamper rejection, course link, duplicate prevention');
+      }
     }
   }
   console.log('Verified account removal with and without retained copy');

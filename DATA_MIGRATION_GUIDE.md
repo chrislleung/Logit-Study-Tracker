@@ -1,6 +1,13 @@
 # Migration and rollback guide
 
 
+### Recovering files from an independent copy
+
+1. In Guest, expand **Independent copy** and enter the archive passphrase. Choose **Export plaintext archive** and protect the file. It contains private records and files. Do not upload it or store it in a shared downloads folder.
+2. Sign in to the intended destination. A recovered account can already have its study records. If needed, use **Import JSON or CSV** for structured records first. This path accepts up to 32 MiB. It does not apply the archive review list or restore media automatically.
+3. In **Account settings → Data portability → Recover independent archive media**, choose the same JSON. Check every class link and version. Click **Recover missing media** to save encrypted local copies. A missing or deleted class leaves its stable reference intact. Restore the class separately. Existing conflicting metadata blocks recovery.
+4. Review inactive images in **Sync Center → Media versions** and select a preferred image explicitly. Documents stay local until shared. Other settings, authentication and policy are excluded. Media preview accepts up to 128 MiB of JSON and 1,000 asset entries. The current customization limit is 2 MiB per image and documents are limited to 8 MiB each. A rejected archive leaves existing files in place. Preserve the original encrypted archive.
+
 ### Recovering a local document from an account backup
 
 While signed in, open **Account settings** and choose **Save manual backup**. Wait for verification before removing any local file. The encrypted slot belongs to this device and workspace. A later manual backup replaces it. It includes study records, document bodies and class links, preferred versions, portrait, retained image editions and current GIFs. Relay credentials, diagnostic choices and authentication are excluded.

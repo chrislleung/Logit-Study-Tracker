@@ -1,3 +1,4 @@
+import ArchiveMedia from './ArchiveMedia';
 import {startExchange} from './mediaExchange';
 import {useDiagnostics} from './Diagnostics';
 import AccountDeletion,{IndependentCopies} from './AccountDeletion';
@@ -287,6 +288,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <button disabled={busy} onClick={()=>setPreview(null)}>Cancel restore</button>
         </div>}
         <h4>Data portability</h4>
+        {window.logitDesktop?.developmentSpace && <ArchiveMedia db={database} refresh={()=>refreshBackup(n=>n+1)}/> }
         <p>These plaintext exports include academic data. Store them privately.</p>
         <button onClick={()=>downloadExport('json')}>Export JSON</button>
         <button onClick={()=>downloadExport('csv')}>Export CSV</button>

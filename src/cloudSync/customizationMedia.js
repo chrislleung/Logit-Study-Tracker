@@ -6,6 +6,7 @@ const slots={
   '00000000-0000-4000-8000-000000000003':'right'
 };
 const preference={left:'studyTrackerLeftGif',right:'studyTrackerRightGif'};
+export const mediaIdFor=slot=>Object.keys(slots).find(id=>slots[id]===slot);
 export const slotFor=item=>slots[item.media_id];
 const edition=item=>'edition:'+item.media_id+':'+item.digest;
 

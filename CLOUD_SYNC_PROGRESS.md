@@ -4,7 +4,7 @@ Updated 2026-12-29 on `cloud-sync`.
 
 ## Current state
 
-The chronological entries below supersede the initial baseline. Local testing covers Windows guest and authenticated development imports, Edge fallback exports, encrypted media backup recovery, two-device WebRTC and temporary Storage, account recovery, interrupted removal, diagnostics, service controls and unsigned packaging. The current suite has 87 Jest tests. The staging schema runs through migration 018. Hosted verification, Google and SMTP delivery, live TURN routing, physical camera tests, signed upgrades and authorized historical data rehearsal are still open. See the final entry for the next engineering step.
+The chronological entries below supersede the initial baseline. Local testing covers Windows guest and authenticated development imports, Edge fallback exports, encrypted media backup recovery, two-device WebRTC and temporary Storage, account recovery, interrupted removal, diagnostics, service controls and unsigned packaging. The current suite has 94 Jest tests. The staging schema runs through migration 018. Hosted verification, Google and SMTP delivery, live TURN routing, physical camera tests, signed upgrades and authorized historical data rehearsal are still open. See the final entry for the next engineering step.
 
 Status vocabulary is intentionally strict: a utility or migration is not marked complete until it is integrated and verified at the relevant boundary.
 
@@ -163,3 +163,9 @@ Electron now saves an OS-encrypted intent before the request and a confirmed dea
 Local --lifecycle, --lifecycle --crash and --lifecycle --lost-response passed. The interruption tests closed and relaunched disposable Electron before and after IndexedDB removal. They also dropped the response after server acceptance and suppressed a request before dispatch. Verified recovery of 100 hours, preserved session and workspace for the unsubmitted request, independent archive, absence of account database, key, session and journal after confirmed cleanup. Both Electron security suites passed. A freshly built unsigned directory package passed local HTTPS sign-up, linked two-hour synchronization, session restart, cancellation/replay checks, deletion and local cleanup, with marker scans before and after. This was a controlled process restart, not a physical power-loss test.
 
 Next exercise protected media recovery across independent archive export and explicit import. Validate the archive assets, match stable course links, present a media preview and preserve existing versions. Today the archive includes supported media, but ordinary JSON import reads structured records only.
+
+## Independent archive media after 3c71290
+
+Account settings now previews independent JSON media separately, validates document names, types, hashes, stable class references and image editions, and adds missing items inside the protected transaction. Existing active images and versions remain unchanged. Review old links and activate retained images in Sync Center. The local --lifecycle --archive test passed twice with 100 hours recovered, a tampered attachment rejected, the original class retained and zero added on repeat. Production renderer and 94 Jest tests passed. The archive UI postdates the most recent Windows package test. See DATA_MIGRATION_GUIDE.md for size limits.
+
+Next implement bounded encrypted archive parts for large independent copies so a document collection exceeding the single JSON limit can be restored without exporting a large plaintext file. Verify missing, corrupt, duplicated and reordered parts with disposable accounts. Hosted staging, provider delivery, live TURN and webcam, signed upgrades and real-data rehearsal still need independent sign-off.

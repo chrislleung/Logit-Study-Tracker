@@ -60,7 +60,7 @@ export function IndependentCopies() {
           link.download='logit-independent.json';
           link.click();
           setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-          setMessage('Import the JSON explicitly to merge academic records. Local images and documents are included in the assets section.');
+          setMessage('Import the JSON explicitly to merge academic records. For files, choose Recover independent archive media in Account settings.');
         } catch {setMessage('Check the passphrase and archive.');}
       }}>
         <input type="password" name="pin" required aria-label="Archive passphrase"/>
