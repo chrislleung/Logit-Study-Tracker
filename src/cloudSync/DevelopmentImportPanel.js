@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {parseWorkspace} from './portability';
 import {previewDevelopment,importDevelopment,restoreDevelopment} from './developmentImport';
 import manifest from '../../package.json';
+import ImportReview from './ImportReview';
 
 export default function DevelopmentImport({db}) {
   const [clicks,tap]=useState(0);
@@ -38,6 +39,7 @@ export default function DevelopmentImport({db}) {
     onClick={()=>{tap(clicks+1);if(clicks===4) run('Looking for profiles…',async()=>{list(await desktop.developmentProfiles());});}}>Logit {manifest.version}</button>;
   return <section style={{borderTop:'1px solid currentColor',marginTop:12,paddingTop:12,fontSize:13}}>
     <strong>Import Development Data</strong>
+    {!account && !busy && !plan && <ImportReview db={db}/>}
     <fieldset disabled={busy} style={{display:'grid',gap:8,border:0,padding:'8px 0',minWidth:0}}>
       {done ? <button onClick={()=>window.location.reload()}>Restart Logit to refresh</button> : plan ? <>
         <div>Destination · {account?'Account (will sync)':'Guest (local only)'}</div>

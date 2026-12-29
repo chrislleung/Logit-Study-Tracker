@@ -210,7 +210,19 @@ async function main() {
     await preview(page,0);await commit(page,0);
     await page.getByText('Guest',{exact:true}).first().waitFor();
     assert.equal((await guestRows(page)).sessions.length,1);
+    await openPanel(page);
+    await page.getByText('Import review (2)').click();
+    const subject=(await guestRows(page)).subjects.find(s=>s.name==='Mechanics');
+    await page.getByLabel('Link subjects').selectOption(String(subject.id));
+    await page.getByText('Import as separate record').click();
+    await page.getByText('Import review (1)').waitFor();
+    await page.getByText('Keep in archive only').click();
+    await page.getByText('Import review (0)').waitFor();
+    const reviewed=await guestRows(page);
+    assert.equal(reviewed.gradeEntries.length,2);
+    assert.ok(reviewed.gradeEntries.every(r=>r.subjectId===subject.id));
     assert.equal(fingerprint(source),before);
+    console.log('Review relinking and historical deletion archive passed');
     console.log('UI cancellation, preview, relationships, GIF, rollback and repeat import passed');
   } catch (error) {
     console.error((await page.locator('body').innerText()).slice(0,1100));

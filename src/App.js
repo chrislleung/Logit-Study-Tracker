@@ -654,7 +654,12 @@ function App({preferences}) {
   useEffect(() => {
     let stopped = false;
     let interval;
-    const stop = () => { stopped = true; clearInterval(interval); };
+    let retry;
+    const stop = () => {
+      stopped = true;
+      clearInterval(interval);
+      if (retry) window.removeEventListener('logit-retry',retry);
+    };
     window.addEventListener('logit-sign-out',stop);
     const start = async () => {
       let session = await loadSession();
@@ -707,6 +712,8 @@ function App({preferences}) {
         }
         finally { busy = false; }
       };
+      retry=run;
+      window.addEventListener('logit-retry',retry);
       interval = setInterval(run, 5000);
       await run();
     };

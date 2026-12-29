@@ -150,7 +150,8 @@ export async function mergeWorkspace(database, data, {preview=false, development
           if (development) result.reasons[reason]=(result.reasons[reason] || 0)+1;
           if (preview) { result.review++; continue; }
           const digest = await importReviewId(entity,source);
-          await database.workspaceMeta.put({workspaceId:'review:'+digest,entity,source:clean(source),reason});
+          if (!await database.workspaceMeta.get('review:'+digest))
+            await database.workspaceMeta.put({workspaceId:'review:'+digest,entity,source:clean(source),reason});
           result.review++;
           continue;
         }

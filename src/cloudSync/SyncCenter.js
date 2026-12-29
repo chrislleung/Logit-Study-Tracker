@@ -1,3 +1,5 @@
+import ImportReview from './ImportReview';
+import PrivateDocuments from './PrivateDocuments';
 import {editions,selectEdition} from './customizationMedia';
 import {findOverlaps} from './timers';
 import React, { useEffect, useState } from 'react';
@@ -32,8 +34,8 @@ function Resolution({ db, row, run }) {
   </fieldset>;
 }
 
-export default function SyncCenter({ database:db,status,color,onClose }) {
-  const [state,setState] = useState({conflicts:[],deleted:[],pending:0,review:[],queue:[],overlaps:[]});
+export default function SyncCenter({ database:db,media,exchange,status,color,onClose }) {
+  const [state,setState] = useState({conflicts:[],deleted:[],pending:0,queue:[],overlaps:[]});
   const [images,setImages]=useState([]);
   useEffect(()=>{
     const refresh=()=>editions(db).then(setImages).catch(()=>setImages([]));
@@ -46,7 +48,6 @@ export default function SyncCenter({ database:db,status,color,onClose }) {
   useEffect(() => {
     const sub = liveQuery(async () => ({
       overlaps:findOverlaps((await db.sessions.toArray()).filter(row=>row.timerId)),
-      review:await db.workspaceMeta.where('workspaceId').startsWith('review:').toArray(),
       queue:await db.syncOutbox.where('status').anyOf('pending','retry','expired').toArray(),
       conflicts:await db.syncConflicts.where('status').equals('open').toArray(),
       pending:await db.syncOutbox.where('status').anyOf('pending','retry').count(),
@@ -78,10 +79,13 @@ export default function SyncCenter({ database:db,status,color,onClose }) {
       </div>)}
     </details>}
     <details><summary>Sync activity ({state.queue.length})</summary>
+      {state.queue.some(op=>op.status==='retry') &&
+        <button disabled={status==='syncing'} onClick={()=>window.dispatchEvent(new Event('logit-retry'))}>Retry failed operations</button>}
       {state.queue.map(op => <p key={op.operationId}>{op.entity} &middot; {op.type} &middot; {op.status} &middot; {op.attempt || 0} retries</p>)}
     </details>
-    {!!state.review.length && <details><summary>Import review ({state.review.length})</summary>
-      {state.review.map(r => <p key={r.workspaceId}>{r.entity} &middot; {r.reason} &middot; {r.source.name || r.source.stableId}</p>)}
+    <ImportReview db={db}/>
+    {exchange && <details><summary>Media transfers ({media.tickets.length})</summary>
+      <PrivateDocuments database={db} media={media} exchange={exchange}/>
     </details>}
     {!!state.overlaps.length && <details>
       <summary>Overlapping study timers ({state.overlaps.length})</summary>

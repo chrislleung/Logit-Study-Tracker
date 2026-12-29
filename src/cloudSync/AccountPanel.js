@@ -223,7 +223,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
         <strong>Offline workspace</strong>
         <PrivateDocuments database={database}/>
         <button onClick={lockOffline}>Lock offline workspace</button>
-      </> : center && session ? <SyncCenter database={database} status={status} color={color} onClose={() => setCenter(false)} /> : session && settings ?
+      </> : center && session ? <SyncCenter database={database} media={media} exchange={exchange} status={status} color={color} onClose={() => setCenter(false)} /> : session && settings ?
       <AccountSettings session={session} back={() => setSettings(false)} center={() => setCenter(true)}>
         <div style={{ borderTop: `1px solid ${text}`, paddingTop: '8px', marginBottom: '10px' }}>
           <strong>Workspace security</strong>

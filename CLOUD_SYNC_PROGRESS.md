@@ -105,3 +105,7 @@ Apply migrations through 012 together. The two forward corrections remove SQL de
 ## Storage limits after eeaa260
 
 Apply 013–014 and update the gateway together. Server-owned limits now cover per-account temporary bytes, file bytes, transfer API usage per minute and byte budgets per UTC day/month on the local stack. Upload leases cover in-progress writes and the capacity calculation counts outstanding physical objects until deletion. Operational 80% alerts are available to administrators via logit_private.capacity_alerts and NOTIFY logit_capacity. These do not deliver external email. Media and Storage use the structured sync assurance check. The extended authority suite verified metering, capacity denial with a held reservation, concurrent admission, expiry, revocation and scheduled cleanup again. Dedicated MFA media checks, fault-injected physical cleanup and production limits remain open. Next add actionable import review and queue recovery in Sync Center.
+
+## Review workflow after b5c57e5
+
+The hidden guest panel and authenticated Sync Center now list retained import data. Users can explicitly choose parents, create a separate record, or archive a source without restoring a deletion. Sync Center offers retry of failed queued operations and access to media requests and cancellation. The renderer build, guest review test (relink and archive), and authenticated import against local Supabase passed. Dedicated account review and retry fault tests remain. Next implement the server-enforced thirty-day account lifecycle and recovery UI.
