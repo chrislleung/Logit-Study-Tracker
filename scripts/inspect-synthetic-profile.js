@@ -1,8 +1,9 @@
 const fs=require('node:fs');
 const path=require('node:path');
 module.exports=function inspectClosedProfile(profile,markers) {
-  if (!path.basename(path.dirname(profile)).startsWith('logit-history-') && !/^logit-sync-[ab]-/.test(path.basename(profile))) throw Error('Expected disposable test profile');
+  if (!/^logit-(history|packaged-session)-/.test(path.basename(path.dirname(profile))) && !/^logit-sync-[ab]-/.test(path.basename(profile))) throw Error('Expected disposable test profile');
   const needles=markers.flatMap(marker=>['utf8','utf16le'].map(enc=>Buffer.from(marker,enc)));
+  const overlap=Math.max(...needles.map(n=>n.length));
   const chunk=Buffer.alloc(1024*1024);
   for (const file of fs.readdirSync(profile,{recursive:true})) {
     const full=path.join(profile,file);
@@ -16,7 +17,7 @@ module.exports=function inspectClosedProfile(profile,markers) {
         const block=Buffer.concat([tail,chunk.subarray(0,length)]);
         const match=needles.findIndex(value=>block.includes(value));
         if (match>=0) throw Error('Plaintext fixture '+Math.floor(match/2)+' in '+file);
-        tail=block.subarray(-256);
+        tail=block.subarray(-overlap);
       }
     } finally { fs.closeSync(fd); }
   }
