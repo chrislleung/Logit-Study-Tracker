@@ -1,3 +1,4 @@
+import {slotFor} from './customizationMedia';
 import React, {useEffect,useState} from 'react';
 import {deletePrivateDocument,storePrivateAsset} from './workspaceSecurity';
 
@@ -82,8 +83,19 @@ export default function PrivateDocuments({database,media,exchange}) {
     </div>)}
     {exchange && <>
       <h4>Media transfers</h4>
+      <label>Automatic profile photo and GIF exchange
+        <select value={media.threshold ?? 524288} onChange={e=>act('policy',{threshold:Number(e.target.value)})}>
+          <option value="0">Off</option><option value="131072">128 KiB</option>
+          <option value="524288">512 KiB</option><option value="2097152">2 MiB</option>
+        </select>
+      </label>
+      <p>When enabled, Logit advertises your images to this account. Larger images require a request. Choose between versions in Sync Center.</p>
+      {media.imageError && <p>Image exchange paused. Check the file type and transfer limits.</p>}
+      {media.available?.map(m=><div key={m.source+m.media_id}>{m.filename} · {m.bytes} bytes
+        <button disabled={busy} onClick={()=>act('request',{source:m.source,media_id:m.media_id,digest:m.digest})}>Request image</button>
+      </div>)}
       {media.offline && <small>Waiting for a connection</small>}
-      {media.files.filter(m=>m.source!==media.device && !files?.some(f=>f.hash===m.digest)).map(m=>
+      {media.files.filter(m=>!slotFor(m) && m.source!==media.device && !files?.some(f=>f.hash===m.digest)).map(m=>
         <div key={m.source+m.media_id+m.digest} style={{overflowWrap:'anywhere'}}>
           {m.filename} · {m.bytes} bytes · unavailable locally
           <button disabled={busy || media.tickets.some(t=>t.media_id===m.media_id && t.recipient===media.device)}

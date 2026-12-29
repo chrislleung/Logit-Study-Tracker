@@ -63,6 +63,14 @@ function App({preferences}) {
 
   const [leftGif, setLeftGif] = useState(preferences.getItem('studyTrackerLeftGif') || null);
   const [rightGif, setRightGif] = useState(preferences.getItem('studyTrackerRightGif') || null);
+  useEffect(()=>{
+    const receive=({detail})=>{
+      if (detail.slot==='left') setLeftGif(detail.url);
+      if (detail.slot==='right') setRightGif(detail.url);
+    };
+    window.addEventListener('logit-customization',receive);
+    return ()=>window.removeEventListener('logit-customization',receive);
+  },[]);
   const [gifSize, setGifSize] = useState(preferences.getItem('studyTrackerGifSize') || 100);
   const [gifSpacing, setGifSpacing] = useState(preferences.getItem('studyTrackerGifSpacing') || 20);
   const [showSettings, setShowSettings] = useState(false);

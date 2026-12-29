@@ -12,6 +12,59 @@ module.exports=async function verify(a,b,email) {
   }
   try {
     await Promise.all([settings(source),settings(recipient)]);
+    if (process.argv.includes('--images')) {
+      const png=await source.evaluate(()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=4;
+        canvas.getContext('2d').fillRect(0,0,3,3);
+        return canvas.toDataURL();
+      });
+      await source.getByLabel('Profile photo',{exact:true}).setInputFiles({name:'photo.png',mimeType:'image/png',buffer:Buffer.from(png.split(',')[1],'base64')});
+      await recipient.getByAltText('Profile',{exact:true}).waitFor({timeout:55000});
+      assert.equal(await recipient.getByAltText('Profile',{exact:true}).getAttribute('src'),png);
+      await source.getByRole('button',{name:new RegExp(email)}).click();
+      await source.getByText('Tracker',{exact:true}).click();
+      await source.getByRole('button',{name:'⚙️'}).click();
+      const gif='R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+      await source.getByLabel('Upload Left GIF').setInputFiles({name:'left.gif',mimeType:'image/gif',buffer:Buffer.from(gif,'base64')});
+      await recipient.getByText(/Verified .* receipt · left.gif/).waitFor({timeout:55000});
+      await recipient.reload();
+      await settings(recipient);
+      assert.equal(await recipient.getByAltText('Profile',{exact:true}).getAttribute('src'),png);
+      await click(recipient,'Sync Center and deleted records');
+      await recipient.getByText(/Media versions/).click();
+      assert.equal(await recipient.getByAltText('left.gif').getAttribute('src'),'data:image/gif;base64,'+gif);
+      await click(recipient,'Back');
+      const change=async(page,color)=>{
+        const next=await page.evaluate(color=>{
+          const canvas=document.createElement('canvas');
+          canvas.width=canvas.height=4;
+          const ctx=canvas.getContext('2d');
+          ctx.fillStyle=color;ctx.fillRect(0,0,4,4);
+          return canvas.toDataURL();
+        },color);
+        await page.getByLabel('Profile photo',{exact:true}).setInputFiles({name:'edited.png',mimeType:'image/png',buffer:Buffer.from(next.split(',')[1],'base64')});
+        return next;
+      };
+      await source.reload();
+      await settings(source);
+      await recipient.getByLabel('Profile photo',{exact:true}).waitFor({state:'attached'});
+      const [red,blue]=await Promise.all([change(source,'red'),change(recipient,'blue')]);
+      await recipient.getByText(/Verified .* receipt · portrait.png/).waitFor({timeout:60000});
+      assert.equal(await recipient.getByAltText('Profile',{exact:true}).getAttribute('src'),blue);
+      await click(recipient,'Sync Center and deleted records');
+      await recipient.getByText(/Media versions/).click();
+      const versions=recipient.getByAltText('portrait.png');
+      const urls=await versions.evaluateAll(items=>items.map(i=>i.src));
+      assert.ok([png,blue,red].every(url=>urls.includes(url)));
+      await versions.nth(urls.indexOf(red)).locator('..').getByRole('button',{name:'Use this version'}).click();
+      await recipient.getByText('Local version selected.').waitFor();
+      await recipient.reload();
+      await settings(recipient);
+      assert.equal(await recipient.getByAltText('Profile',{exact:true}).getAttribute('src'),red);
+      console.log('Automatic portrait and GIF receipt, simultaneous image edits, retained versions, selection and reload passed');
+      return;
+    }
     await source.getByLabel('Save local PDF').setInputFiles({name,mimeType:'application/pdf',buffer});
     await click(source,'Make PDF available');
     const storage=process.argv.includes('--storage');
@@ -25,7 +78,21 @@ module.exports=async function verify(a,b,email) {
       });
     }
     const method=storage?'Storage':'WebRTC';
-    await click(recipient,'Request PDF');
+    if (process.argv.includes('--queue')) {
+      await recipient.getByRole('button',{name:'Request PDF'}).waitFor();
+      await source.context().setOffline(true);
+      await click(recipient,'Request PDF');
+      await recipient.getByText('Cancel transfer',{exact:true}).waitFor();
+      await click(recipient,'Cancel transfer');
+      await recipient.getByRole('button',{name:'Cancel transfer'}).waitFor({state:'hidden'});
+      await click(recipient,'Request PDF');
+      await recipient.getByText('Cancel transfer',{exact:true}).waitFor();
+      await recipient.reload();
+      await settings(recipient);
+      await recipient.getByText('Cancel transfer',{exact:true}).waitFor();
+      await source.context().setOffline(false);
+      console.log('Cancelled, requeued, reloaded while source offline, then reconnected');
+    } else await click(recipient,'Request PDF');
     await recipient.getByText('Verified '+method+' receipt · '+name).waitFor({timeout:80000});
     await recipient.reload();
     await settings(recipient);
@@ -56,7 +123,7 @@ module.exports=async function verify(a,b,email) {
     assert.doesNotMatch(JSON.stringify(raw),/exchange-check|offline sentinel|JVBERi/);
     console.log(method+' receipt, reload, offline export, SHA-256 and encrypted PDF envelope passed',result.size);
   } catch (e) {
-    for (const page of [source,recipient]) console.error((await page.locator('body').innerText()).slice(0,1500));
+    for (const page of [source,recipient]) console.error((await page.locator('body').innerText()).slice(1100,1800));
     throw e;
   }
 };

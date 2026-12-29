@@ -6,6 +6,11 @@ import {createSupabaseClient,loadSession,saveSession} from './supabaseClient';
 export default function AccountSecurity({session}) {
   const [photo,setPhoto]=useState(null);
   React.useEffect(()=>{readPrivateAsset(db,'portrait').then(setPhoto).catch(()=>setMessage('Profile photo unavailable'));},[]);
+  React.useEffect(()=>{
+    const receive=({detail})=>{if (detail.slot==='portrait') setPhoto(detail.url);};
+    window.addEventListener('logit-customization',receive);
+    return ()=>window.removeEventListener('logit-customization',receive);
+  },[]);
   const upload=event=>{
     const file=event.target.files[0];
     if (!file || !['image/png','image/jpeg','image/webp'].includes(file.type) || file.size>2097152) return setMessage('Choose a PNG, JPEG or WebP under 2 MB.');
@@ -58,7 +63,7 @@ export default function AccountSecurity({session}) {
   return <fieldset disabled={busy} style={{display:'grid',gap:8,minWidth:0}}>
     <legend>Private profile</legend>
     {photo && <img src={photo} width="64" height="64" alt="Profile" style={{borderRadius:'50%',objectFit:'cover'}}/>}
-    <label>Local profile photo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload}/></label>
+    <label>Profile photo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload}/></label>
     {Object.entries({display_name:'Display name',university:'University',program:'Academic program',bio:'Biography'}).map(([key,label]) =>
       <label key={key}>{label}<input maxLength={key==='bio'?500:100} style={{width:'96%'}} value={profile[key] || ''} onChange={e=>setProfile({...profile,[key]:e.target.value})}/></label>)}
     <button onClick={()=>act('profile')}>Save profile</button>

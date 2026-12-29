@@ -1,14 +1,13 @@
 import {getSupabaseConfig,loadSession} from './supabaseClient';
 import {readPrivateAsset,storePrivateAsset} from './workspaceSecurity';
 
+import {digest,slotFor,readEdition,receiveEdition,synchronizeImages} from './customizationMedia';
+export {digest};
+
+const sourceRecord=(db,ticket)=>slotFor(ticket)?readEdition(db,ticket):readDocument(db,ticket.media_id);
 const limit=8*1024*1024;
 const chunk=16*1024;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-
-export async function digest(bytes) {
-  const hash=await window.crypto.subtle.digest('SHA-256',bytes);
-  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
-}
 
 export async function readDocument(db,id) {
   const record=await readPrivateAsset(db,'document:'+id);
@@ -21,16 +20,17 @@ export async function readDocument(db,id) {
 function check(ticket) {
   if (!Number.isInteger(ticket.bytes) || ticket.bytes<5 || ticket.bytes>limit ||
       !/^[a-f0-9]{64}$/.test(ticket.digest) || !/^[a-f0-9-]{36}$/.test(ticket.media_id) ||
-      !/\.pdf$/i.test(ticket.filename) || /[\\/:*?"<>|\u202a-\u202e]/.test(ticket.filename) ||
+      (!slotFor(ticket) && !/\.pdf$/i.test(ticket.filename)) || /[\\/:*?"<>|\u202a-\u202e]/.test(ticket.filename) ||
       /^(con|prn|aux|nul|com\d|lpt\d)\./i.test(ticket.filename)) throw Error('Invalid file');
 }
 
 async function save(db,ticket,bytes) {
   check(ticket);
-  if (bytes.length!==ticket.bytes || String.fromCharCode(...bytes.slice(0,5))!=='%PDF-' ||
+  if (bytes.length!==ticket.bytes || (!slotFor(ticket) && String.fromCharCode(...bytes.slice(0,5))!=='%PDF-') ||
     await digest(bytes)!==ticket.digest) throw Error('Invalid transfer');
   let body='';
   for (let i=0;i<bytes.length;i+=chunk) body+=String.fromCharCode(...bytes.subarray(i,i+chunk));
+  if (slotFor(ticket)) return receiveEdition(db,ticket,bytes,btoa(body));
   const id=ticket.media_id;
   const previous=await readPrivateAsset(db,'document:'+id);
   if (previous && previous.hash!==ticket.digest) throw Error('Local version conflict');
@@ -98,7 +98,7 @@ export function startExchange(db,account,update) {
     fallback.set(id,Date.now()+7000);
     if (source) {
       progress(id,'Uploading temporary copy');
-      const record=await readDocument(db,ticket.media_id);
+      const record=await sourceRecord(db,ticket);
       if (record.hash!==ticket.digest) throw Error();
       await storage(ticket,'upload',record.bytes);
       progress(id,'Awaiting verified receipt');
@@ -121,7 +121,7 @@ export function startExchange(db,account,update) {
     const {id,bytes:size}=ticket;
     check(ticket);
     const pc=new RTCPeerConnection({iceServers:iceServers()});
-    const peer={pc,started:Date.now()};
+    const peer={pc};
     peers.set(id,peer);
     const active=()=>!stopped && peers.get(id)===peer;
     const failed=()=>{
@@ -132,9 +132,9 @@ export function startExchange(db,account,update) {
     pc.onconnectionstatechange=()=>{if (pc.connectionState==='failed') failed();};
     progress(id,'Connecting');
     if (source) {
-      const record=await readDocument(db,ticket.media_id);
+      const record=await sourceRecord(db,ticket);
       if (record.hash!==ticket.digest || record.size!==size) throw Error('Source changed');
-      const channel=pc.createDataChannel('logit-pdf');
+      const channel=pc.createDataChannel('logit-file');
       channel.onopen=async()=>{
         try {
           for (let pos=0;pos<size;pos+=chunk) {
@@ -152,7 +152,7 @@ export function startExchange(db,account,update) {
       const buffer=new Uint8Array(size);
       let offset=0;
       pc.ondatachannel=({channel})=>{
-        if (peer.channel || channel.label!=='logit-pdf') return failed();
+        if (peer.channel || channel.label!=='logit-file') return failed();
         peer.channel=channel;
         channel.binaryType='arraybuffer';
         channel.onmessage=async({data})=>{
@@ -184,6 +184,8 @@ export function startExchange(db,account,update) {
       const result=await rpc('list');
       if (stopped) return;
       publish({...result,offline:false});
+      try { publish({...await synchronizeImages(db,result,rpc),imageError:false}); }
+      catch { publish({imageError:true}); }
       for (const id of peers.keys()) if (!result.tickets.some(t=>t.id===id)) close(id);
       for (const id of started.keys()) {
         if (result.tickets.some(t=>t.id===id)) continue;
@@ -220,7 +222,17 @@ export function startExchange(db,account,update) {
   poll();
   return {
     async act(action,args) {
-      if (action==='cancel') close(args.id);
+      if (action==='policy') {
+        await storePrivateAsset(db,'media-policy',{threshold:args.threshold});
+        publish({threshold:args.threshold});
+        return;
+      }
+      if (action==='cancel') {
+        const ticket=state.tickets.find(t=>t.id===args.id);
+        if (ticket && slotFor(ticket) && ticket.recipient===state.device)
+          await storePrivateAsset(db,'declined:edition:'+ticket.media_id+':'+ticket.digest,true);
+        close(args.id);
+      }
       await rpc(action,args);
       clearTimeout(timer);
       await poll();

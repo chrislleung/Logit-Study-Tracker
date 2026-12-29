@@ -1,3 +1,4 @@
+import {editions,selectEdition} from './customizationMedia';
 import {findOverlaps} from './timers';
 import React, { useEffect, useState } from 'react';
 import { liveQuery } from 'dexie';
@@ -33,6 +34,13 @@ function Resolution({ db, row, run }) {
 
 export default function SyncCenter({ database:db,status,color,onClose }) {
   const [state,setState] = useState({conflicts:[],deleted:[],pending:0,review:[],queue:[],overlaps:[]});
+  const [images,setImages]=useState([]);
+  useEffect(()=>{
+    const refresh=()=>editions(db).then(setImages).catch(()=>setImages([]));
+    refresh();
+    window.addEventListener('logit-documents',refresh);
+    return ()=>window.removeEventListener('logit-documents',refresh);
+  },[db]);
   const [message,setMessage] = useState('');
   const [now,setNow] = useState(Date.now);
   useEffect(() => {
@@ -58,6 +66,17 @@ export default function SyncCenter({ database:db,status,color,onClose }) {
     <h3 style={{color,marginTop:0}}>Sync Center</h3>
     <p>{status} &middot; {state.pending} pending</p>
     {message && <p role="status">{message}</p>}
+    {!!images.length && <details><summary>Media versions ({images.length})</summary>
+      <p>Choosing a version changes the local image. Other versions stay encrypted on this device.</p>
+      {images.map(item=><div key={item.media_id+item.digest}>
+        <img width="40" height="40" alt={item.filename} src={item.url}/>
+        {item.filename} · {item.digest.slice(0,10)}
+        <button disabled={item.active} onClick={async()=>{
+          try { await selectEdition(db,item);setImages(await editions(db));setMessage('Local version selected.'); }
+          catch {setMessage('Could not verify or switch versions.');}
+        }}>{item.active?'Current':'Use this version'}</button>
+      </div>)}
+    </details>}
     <details><summary>Sync activity ({state.queue.length})</summary>
       {state.queue.map(op => <p key={op.operationId}>{op.entity} &middot; {op.type} &middot; {op.status} &middot; {op.attempt || 0} retries</p>)}
     </details>
