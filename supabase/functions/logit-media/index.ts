@@ -59,12 +59,13 @@ Deno.serve(async request=>{
       if (!result.ok) return reply(403);
       return await remove(await result.json());
     }
-    const authorize=async()=>{
-      const result=await api('/rest/v1/rpc/logit_storage_access','POST',{ticket,operation},auth);
+    const authorize=async(reserve=false)=>{
+      const result=await api('/rest/v1/rpc/logit_storage_'+(reserve?'reserve':'access'),'POST',{ticket,operation},auth);
       if (!result.ok) throw Error();
       return await result.json();
     };
-    const item=await authorize();
+    const started=Date.now();
+    const item=await authorize(true);
     if (operation==='cleanup') return await remove([item.path]);
     const upload=operation==='upload';
     if (!upload && !item.ready) return reply(404);
@@ -76,7 +77,9 @@ Deno.serve(async request=>{
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
     if (digest!==item.digest) return reply(422);
     // Recheck both device registrations and the original expiry after I/O.
+    if (Date.now()-started>25000) return reply(408);
     await authorize();
+    if (Date.now()-started>40000) return reply(408);
     if (!upload) return reply(200,bytes);
     const result=await api(path,'POST',bytes);
     await result.body?.cancel();

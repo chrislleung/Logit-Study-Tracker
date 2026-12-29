@@ -57,6 +57,13 @@ async function main() {
   assert.equal((await gateway(a,id,'upload',Buffer.alloc(bytes.length))).status,422);
   assert.equal((await gateway(a,id,'upload',bytes)).status,204);
   assert.ok(exists(id));
+  assert.ok(Number(sql("select sum(bytes) from logit_private.media_usage where owner='"+a.user.id+"'"))>=bytes.length);
+  // Model capacity held by an earlier in-flight write for this synthetic account only.
+  const lease=object(randomUUID());
+  sql("insert into logit_private.upload_reservations values('"+a.user.id+"','"+lease+"',16777216,now()+interval '1 minute')");
+  assert.equal((await gateway(a,expired,'upload',bytes)).status,403);
+  sql("delete from logit_private.upload_reservations where path='"+lease+"'");
+  console.log('PASS metering and reservation enforcement');
   assert.equal((await gateway(other,id,'download')).status,403);
   assert.equal((await gateway(a,id,'download')).status,403);
   assert.equal((await gateway(other,id,'cleanup')).status,403);
