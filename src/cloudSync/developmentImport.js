@@ -1,5 +1,5 @@
 import {findLegacySessionSubjectId} from '../classOperations';
-import {clean,exportWorkspace,mergeWorkspace,PORTABLE_ENTITIES} from './portability';
+import {clean,exportWorkspace,mergeWorkspace,PORTABLE_ENTITIES,validatePortableRow} from './portability';
 import {backupGuest,protectedWrite,readPrivateAsset,readWorkspaceBackup,storePrivateAsset} from './workspaceSecurity';
 
 const slot='development-backup';
@@ -49,7 +49,7 @@ export async function previewDevelopment(database,source) {
     counts[name]=rows.length;
     entities[name]=rows.map(item=>{
       if (!item || typeof item!=='object' || Array.isArray(item)) throw Error('Invalid Logit record');
-      const row=clean(item);
+      const row=validatePortableRow(item);
       if (legacy(row.stableId) && source.namespace && validId(row.id)) {
         row.stableId='dev-'+source.namespace+'-'+name+'-'+row.id;
       }

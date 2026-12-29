@@ -58,6 +58,9 @@ async function main() {
   await register(low);
   assert.equal(await rpc(low,'device_active',{}),false);
   await assert.rejects(rpc(low,'timer',{}),/403/);
+  await assert.rejects(rpc(low,'media',{action:'list'}),/403/);
+  await assert.rejects(rpc(low,'request_account_deletion',{}),/403/);
+  assert.ok((await rpc(aal2,'media',{action:'list'})).device);
   await assert.rejects(request(path,low,undefined,'DELETE'),/HTTP 4/);
   await request(path,aal2,undefined,'DELETE');
   assert.equal(await rpc(low,'device_active',{}),true);

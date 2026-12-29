@@ -57,6 +57,28 @@ async function main(){
   time+=301000;
   assert.equal(await send(browser.searchParams.get('redirect_to')+'?code='+code),400);
   assert.equal(exchanges,1);
+  auth.cancel();
+  let owner='first',returned='second',redirect;
+  auth=createDesktopAuth({...options,currentSession:()=>({user:{id:owner},access_token:'test'}),
+    async request(url){
+      if (url.includes('identities/authorize')) {
+        redirect=new URL(url).searchParams.get('redirect_to');
+        return {ok:true,json:async()=>({url:'https://accounts.google.com/o/oauth2/v2/auth'})};
+      }
+      return {ok:true,json:async()=>({user:{id:returned,identities:[{provider:'google'}]},access_token:'test'})};
+    }});
+  await auth.start(true);
+  assert.equal(await send(redirect+'?code='+code),400);
+  assert.ok(auth.poll().error);
+  returned='first';
+  await auth.start(true);
+  owner='changed';
+  assert.equal(await send(redirect+'?code='+code),400);
+  owner='first';
+  await auth.start(true);
+  assert.equal(await send(redirect+'?code='+code),200);
+  assert.equal(auth.poll().linked,true);
+  console.log('PASS simulated link, changed owner and mismatched provider identity rejection');
   console.log('PASS PKCE challenge, state, malformed/expired/replayed requests, cancellation and restored encrypted pending state');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{

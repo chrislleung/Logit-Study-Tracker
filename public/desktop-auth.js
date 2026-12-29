@@ -50,8 +50,10 @@ function createDesktopAuth({config, directory, storage, openExternal, request = 
       });
       if (!response.ok) throw new Error();
       const session = await response.json();
+      const active=currentSession();
       if (pending !== flow || now() >= flow.until || !session.access_token || !session.user?.id ||
-          (flow.owner && (session.user.id !== flow.owner || currentSession()?.user.id !== flow.owner))) throw new Error();
+          (!flow.owner && active) || (flow.owner && (session.user.id !== flow.owner ||
+            active?.user?.id !== flow.owner || !session.user.identities?.some(i=>i.provider==='google')))) throw new Error();
       delete session.provider_token;
       delete session.provider_refresh_token;
       outcome = {session,linked:!!flow.owner};
@@ -62,7 +64,9 @@ function createDesktopAuth({config, directory, storage, openExternal, request = 
     } finally { if (pending === flow) clear(); }
   }
   async function listen(flow) {
-    if (!config || flow.url !== config.url || flow.until <= now() || flow.until > now()+lifetime) {
+    if (!config || flow.url !== config.url || !Number.isSafeInteger(flow.until) ||
+        flow.until <= now() || flow.until > now()+lifetime || flow.owner!==currentSession()?.user?.id ||
+        ![flow.state,flow.verifier].every(value=>typeof value==='string' && /^[\w-]{43}$/.test(value))) {
       clear(); throw new Error('Sign-in expired');
     }
     pending = flow;
@@ -91,7 +95,9 @@ function createDesktopAuth({config, directory, storage, openExternal, request = 
         });
         if (!response.ok) throw new Error();
         url = (await response.json()).url;
-        if (new URL(url).origin !== 'https://accounts.google.com') throw new Error();
+        const target=new URL(url);
+        if (target.origin !== 'https://accounts.google.com' || target.username || target.password ||
+            currentSession()?.user?.id!==flow.owner) throw new Error();
       }
       if (flow === pending) await openExternal(url);
     } catch { clear(); throw new Error('Unable to start browser authentication'); }

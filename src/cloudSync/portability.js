@@ -4,11 +4,71 @@ import { getActiveWorkspace } from './context';
 import { createOutboxOperation } from './outbox';
 import { RELATIONS, withStableRelationships } from './syncRelations';
 
-const privateKeys = new Set(['_sync','_expired','__proto__','constructor','prototype','access_token','refresh_token','password','token','encryptionKey']);
-export const clean = row => JSON.parse(JSON.stringify(row,(key,value) => privateKeys.has(key) || /^(?:accessToken|refreshToken|apiKey|authorization|secret|credentials|sessionToken|privateKey)$/i.test(key) ? undefined : value));
+const privateKeys = new Set(['_sync','_expired','__proto__','constructor','prototype']);
+const secret=key=>privateKeys.has(key) || /^(?:accessToken|refreshToken|idToken|providerToken|providerRefreshToken|apiKey|authorization|secret|credentials|sessionToken|privateKey|password|token|encryptionKey|workspaceKey|offlineWrap|serviceRoleKey|authSession|filePath|localPath)$/i.test(key.replace(/[-_]/g,''));
+export const clean = row => JSON.parse(JSON.stringify(row,(key,value) => secret(key) ? undefined : value));
 
 export const PORTABLE_ENTITIES = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
 export const PORTABLE_FORMAT_VERSION = 1;
+
+
+const readable=['name','subject','semesterId','subjectId','startTime','endTime','durationSeconds','tag','type','date','grade','category','score','totalPoints','notes','deletedAt'];
+const header=['entity','stableId','id','payload'];
+const display=value=>value!=null && typeof value==='object'?JSON.stringify(value):String(value ?? '');
+const validStable=value=>typeof value==='string' && value.length<=200 && !!value.trim() &&
+  // Reject control characters in identifiers, including embedded line breaks.
+  Array.from(value).every(c=>c.charCodeAt(0)>=32);
+
+function inspect(value,depth=0) {
+  if (depth>16 || (typeof value==='number' && !Number.isFinite(value)) ||
+      (typeof value==='string' && value.length>1048576)) throw Error('Invalid or oversized field');
+  if (!value || typeof value!=='object') return;
+  const keys=Object.keys(value);
+  if (keys.length>4096) throw Error('Oversized field collection');
+  for (const key of keys) {
+    if (key.length>512 || ['__proto__','prototype','constructor'].includes(key)) throw Error('Invalid field name');
+    inspect(value[key],depth+1);
+  }
+}
+
+export function validatePortableRow(row) {
+  if (!row || typeof row!=='object' || Array.isArray(row)) throw Error('Invalid record');
+  inspect(row);
+  for (const key of ['id','subjectId','semesterId']) {
+    if (row[key]!=null && (!Number.isSafeInteger(row[key]) || row[key]<1)) throw Error('Invalid numeric identifier');
+  }
+  for (const key of ['stableId','subjectStableId','semesterStableId']) {
+    if (row[key]!=null && !validStable(row[key])) throw Error('Invalid stable identifier');
+  }
+  for (const key of ['name','subject','tag','type','category','date','startTime','endTime','updatedAt','deletedAt']) {
+    if (row[key]!=null && typeof row[key]!=='string') throw Error('Invalid '+key);
+  }
+  for (const key of ['startTime','endTime','updatedAt','deletedAt']) {
+    if (row[key]!=null && !Number.isFinite(Date.parse(row[key]))) throw Error('Invalid '+key);
+  }
+  if (row.startTime && row.endTime && Date.parse(row.endTime)<Date.parse(row.startTime)) throw Error('Invalid time range');
+  if (row.archived!=null && typeof row.archived!=='boolean') throw Error('Invalid archived flag');
+  if (row.durationSeconds!=null && (!Number.isFinite(row.durationSeconds) || row.durationSeconds<0 ||
+      row.durationSeconds>Number.MAX_SAFE_INTEGER)) throw Error('Invalid duration');
+  if (row.assignmentTypes!=null && (!Array.isArray(row.assignmentTypes) ||
+      row.assignmentTypes.some(name=>typeof name!=='string'))) throw Error('Invalid assignment types');
+  for (const key of ['grade','totalPoints','score']) {
+    if (row[key]!=null && !['string','number'].includes(typeof row[key])) throw Error('Invalid grade field');
+  }
+  return clean(row);
+}
+
+function validateExport(value) {
+  if (!value.entities || typeof value.entities!=='object' || Array.isArray(value.entities) ||
+    Object.keys(value.entities).some(k=>!PORTABLE_ENTITIES.includes(k))) throw Error('Invalid workspace tables');
+  const entities={};
+  for (const name of PORTABLE_ENTITIES) {
+    const rows=value.entities[name] ?? [];
+    if (!Array.isArray(rows) || rows.length>100000) throw Error('Invalid table size');
+    entities[name]=rows.map(validatePortableRow);
+  }
+  return {format:value.format,version:value.version,exportedAt:value.exportedAt,entities};
+}
 
 export async function exportWorkspace(database) {
   const entities = {};
@@ -20,8 +80,8 @@ export function serializeWorkspace(data, format = 'json') {
   const portable = { format:'logit-workspace', version:1, exportedAt:data.exportedAt, entities: Object.fromEntries(PORTABLE_ENTITIES.map(entity => [entity, (data.entities?.[entity] || []).map(clean)])) };
   if (format === 'json') return JSON.stringify(portable, null, 2);
   if (format !== 'csv') throw new Error('Unsupported export format');
-  const rows = [['entity', 'stableId', 'id', 'payload']];
-  for (const entity of PORTABLE_ENTITIES) for (const record of portable.entities[entity]) rows.push([entity, record.stableId || '', record.id ?? '', JSON.stringify(record)]);
+  const rows = [[...header,...readable]];
+  for (const entity of PORTABLE_ENTITIES) for (const record of portable.entities[entity]) rows.push([entity, record.stableId || '', record.id ?? '', JSON.stringify(record),...readable.map(key=>display(record[key]))]);
   return rows.map(row => row.map(csvEscape).join(',')).join('\n');
 }
 
@@ -37,7 +97,7 @@ export function parseWorkspace(text, format = 'json') {
   if (format === 'json') {
     const value = JSON.parse(text);
     if (value?.format !== 'logit-workspace' || value.version !== PORTABLE_FORMAT_VERSION) throw new Error('Unsupported Logit workspace export');
-    return value;
+    return validateExport(value);
   }
   if (format !== 'csv') throw new Error('Unsupported import');
   const entities=Object.fromEntries(PORTABLE_ENTITIES.map(name=>[name,[]]));
@@ -53,17 +113,21 @@ export function parseWorkspace(text, format = 'json') {
       if (c===',') continue;
       if (c==='\r' && text[i+1]==='\n') i++;
       if (row.length===1 && row[0]==='') {row=[];continue;}
-      if (row.length!==4) throw new Error('Invalid CSV columns');
+      if (row.length!==4 && row.length!==4+readable.length) throw new Error('Invalid CSV columns');
       if (!header) {
-        if (row.join(',')!=='entity,stableId,id,payload') throw new Error('Invalid CSV header');
-        header=true;
+        if (row.join(',')!==['entity','stableId','id','payload',...(row.length>4?readable:[])].join(',')) throw new Error('Invalid CSV header');
+        header=row.length;
       } else {
         const [entity,stable,id,json]=row;
         if (!PORTABLE_ENTITIES.includes(entity)) throw new Error('Invalid table');
         const data=JSON.parse(json);
         const cell=value => String(value ?? '').replace(/^(?=\s*[=+@-])/,"'");
         if (!data || cell(data.stableId)!==stable || cell(data.id)!==id) throw new Error('CSV identifiers disagree');
-        entities[entity].push(data);
+        const fields=row;
+        if (fields.length!==header || (header>4 && readable.some((key,i)=>fields[i+4]!==cell(display(data[key])))))
+          throw new Error('CSV display fields disagree with the record payload');
+        entities[entity].push(validatePortableRow(data));
+        if (entities[entity].length>100000) throw Error('Invalid table size');
       }
       row=[];
     } else if (c==='"' && !field && !closed) quoted=true;
