@@ -139,3 +139,7 @@ The authenticated Electron --media --interrupt fixture closed a real data channe
 ## Historical overlap and shared roots after 0f7889a
 
 The --shared synthetic workflow verified same-root file/localhost operation and read-only access to the historical setting allowlist through the open Chromium session. The development IndexedDB subtree hash remained unchanged. The --overlap test imported a second v2 profile into a populated v1 destination. Three distinct rows were added, seven ambiguous/deleted/unresolved rows stayed in review, both distinct two-hour sessions survived and repeat added none. Both source hashes matched. The authenticated import and closed-profile marker scan passed again. The reader rejects unsolicited launches outside disposable snapshot directories. Next provide a settings-aware export fallback for old browser origins and retest packaged guest import.
+
+## Historical browser export after 7b99fa7
+
+A loopback-only export page reuses the direct Chromium reader and aborts unexpected upgrades. The --fallback test exercised actual Edge download on port 32197 and two hidden Electron imports. Five new records then zero, two review items, GIF and daily goal restored, nested and local credential markers absent from JSON. Production build and direct v1 fault/restore fixture passed. See DATA_MIGRATION_GUIDE.md for exact steps. Next verify packaged guest and restore encrypted manual document backups.

@@ -67,7 +67,13 @@ export default function DevelopmentImport({db}) {
           const file=e.target.files[0];e.target.value='';
           if (file) run('Validating…',async()=>{
             if (file.size>32*1024*1024) throw Error('Export exceeds 32 MiB');
-            await preview({entities:parseWorkspace(await file.text()).entities});
+            const text=await file.text();
+            const data=JSON.parse(text.replace(/^\uFEFF/,''));
+            if (data?.format==='logit-development') {
+              if (data.version!==1 || !/^[a-f0-9]{64}$/.test(data.namespace) || typeof data.namespace!=='string')
+                throw Error('Invalid development export');
+              await preview(data);
+            } else await preview({entities:parseWorkspace(text).entities});
           });
         }}/></label>
         <button onClick={()=>{

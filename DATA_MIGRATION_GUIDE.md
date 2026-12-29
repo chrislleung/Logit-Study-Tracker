@@ -1,5 +1,12 @@
 # Migration and rollback guide
 
+
+### Older loopback browser builds with no Export button
+
+1. Use a separate, already isolated copy of the historical guest browser profile. Close the development server and all other tabs. Do not run this on a normal browser profile. Use only a trusted copy without extensions or an active service worker.
+2. In this checkout run `node scripts/export-development.js 32197`, replacing 32197 with the original port (1024–65535). Open `http://127.0.0.1:32197/logit-export` in that copy, matching the original port and exact hostname (use localhost if that was the original host). The server binds only IPv4 loopback. It serves a static page and receives no records.
+3. Enter a unique label per source profile and reuse it for every export of that profile. Click **Read guest data** and save each database separately to a private location. Stop the server with Ctrl+C. These files are plaintext. The label, origin and database determine the source identifier. Changing labels or switching to folder import can send matching rows to review.
+4. In the installed hidden panel choose **Logit JSON export**, verify the counts, select preferences if wanted and follow the backup steps above. The same five tables, schema versions, preference allowlist and 32 MiB JSON limit apply. IndexedDB is read in one read-only transaction per database. Local Storage is separate, so keep all writers closed. HTTPS, file origins, missing tables and inaccessible copies still require a compatible export or separate rehearsal.
 The existing database is never replaced in place by this foundation. Before enabling account migration, copy the selected profile database/files into a timestamped backup, validate schema and free disk space, and record a resumable migration checkpoint. Migrate eligible records with stable identity mappings; never merge sessions by name, date, or duration alone.
 
 Rollback must restore a verified backup or open a copied database with a compatible executable. An older executable must not be allowed to open a newer migrated schema blindly. Cloud tombstones and server records must be retained while a rollback decision is made.

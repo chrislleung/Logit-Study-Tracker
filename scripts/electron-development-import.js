@@ -46,6 +46,9 @@ function fingerprint(dir) {
 async function seed({app,page},version,overlap=false) {
   await app.evaluate(({session})=>{session.defaultSession.protocol.handle('http',()=>new Response('<html></html>',{headers:{'Content-Type':'text/html'}}));});
   await page.goto('http://localhost:3000/');
+  await seedGuest(page,version,overlap);
+}
+async function seedGuest(page,version,overlap=false) {
   await page.evaluate(async ({v,overlap})=>{
     localStorage.setItem('studyTrackerDailyGoal','7');
     localStorage.setItem('studyTrackerLeftGif','data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==');
@@ -55,7 +58,7 @@ async function seed({app,page},version,overlap=false) {
       semesters:[{id:1,name:'Historical',archived:false}],
       subjects:[{id:1,semesterId:1,name:'Mechanics'}],
       sessions:[{id:1,semesterId:1,subject:'Mechanics',durationSeconds:7200,startTime:'2026-01-01T10:00:00Z',endTime:'2026-01-01T12:00:00Z'}],
-      assessments:[{id:1,subjectId:1,name:'Test',notes:'import sentinel'}],
+      assessments:[{id:1,subjectId:1,name:'Test',notes:'import sentinel',nested:{refresh_token:'do-not-import'}}],
       gradeEntries:[{id:1,subjectId:1,category:'Test',score:5},{id:2,subjectId:99},{id:3,subjectId:1,deletedAt:'2025-01-01'}]
     };
     if (overlap) {
@@ -163,6 +166,34 @@ async function accountTest() {
 async function main() {
   const version=Number(process.env.LOGIT_HISTORY_VERSION || 1);
   assert.ok([1,2,3,4,5].includes(version));
+  if (process.argv.includes('--fallback')) {
+    const server=require('./export-development')(32197);
+    await new Promise((resolve,reject)=>server.once('error',reject).listen(32197,'127.0.0.1',resolve));
+    const edge=await require('playwright').chromium.launch({channel:'msedge',headless:true});
+    try {
+      const browser=await edge.newPage({serviceWorkers:'block'});
+      await browser.goto('http://127.0.0.1:32197/logit-export');
+      await seedGuest(browser,version);
+      await browser.locator('input').fill('sample-1');
+      const {page}=await launch(target);
+      for (const count of [5,0]) {
+        await browser.locator('button').click();
+        const [download]=await Promise.all([browser.waitForEvent('download'),browser.locator('a').click()]);
+        const file=path.join(base,'export.json');
+        await download.saveAs(file);
+        assert.ok(!fs.readFileSync(file,'utf8').includes('do-not-import'));
+        await openPanel(page);
+        await page.getByLabel('Logit JSON export').setInputFiles(file);
+        await page.getByText('Expected · '+count+' new · '+(5-count)+' duplicates · 2 for review').waitFor();
+        await commit(page,count,true);
+        await page.waitForFunction(()=>localStorage.studyTrackerDailyGoal==='7' && localStorage.studyTrackerLeftGif);
+        assert.equal((await guestRows(page)).sessions.length,1);
+      }
+      assert.equal(await browser.evaluate(()=>window.fixture.version),version*10);
+      console.log('PASS isolated Edge export, Electron import, GIF, settings, credential filtering and repeat');
+    } finally { await edge.close();server.close(); }
+    return;
+  }
   const historical=await launch(source);
   await seed(historical,version);
   if (process.argv.includes('--shared')) {
