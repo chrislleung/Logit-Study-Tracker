@@ -8,7 +8,7 @@ async function request(path,session,data,method = data ? 'POST':'GET') {
   const result = await fetch(url+path,{method,headers:{apikey,'Content-Type':'application/json',
     ...(session && {Authorization:'Bearer '+session.access_token})},body:JSON.stringify(data)});
   const body = await result.text();
-  if (!result.ok) throw new Error(path+' HTTP '+result.status);
+  if (!result.ok) throw new Error(path+' HTTP '+result.status+' '+(path.endsWith('logit_media')?JSON.parse(body).message:''));
   return body && JSON.parse(body);
 }
 const rpc = (session,name,data) => request('/rest/v1/rpc/logit_'+name,session,data);
@@ -35,6 +35,16 @@ async function main() {
   for (const f of files) await media(a,'publish',f);
   assert.equal((await media(other,'list')).files.length,0);
   await assert.rejects(media(other,'request',files[0]));
+  const queued=await media(b,'request',files[0]);
+  assert.match(queued,/^[a-f0-9-]{36}$/);
+  assert.equal((await media(b,'list')).tickets[0].waiting,true);
+  sql("update logit_private.waiting set created_at=now()-interval '2 days' where id='"+queued+"'");
+  assert.equal((await gateway(a,queued,'upload',bytes)).status,403);
+  await media(a,'list');
+  const promoted=(await media(b,'list')).tickets[0];
+  assert.notEqual(promoted.id,queued);
+  assert.equal(promoted.status,'requested');
+  console.log('PASS two-day waiting request without Storage permission, promoted on source return');
   const results=await Promise.allSettled(files.map(f=>media(b,'request',f)));
   const ids=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
   assert.equal(ids.length,4);

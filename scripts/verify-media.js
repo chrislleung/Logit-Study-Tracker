@@ -1,7 +1,8 @@
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
-module.exports=async function verify(a,b,email) {
-  const source=a.window,recipient=b.window;
+module.exports=async function verify(a,b,email,restart) {
+  const source=a.window;
+  let recipient=b.window;
   const name='exchange-check.pdf';
   const buffer=Buffer.concat([Buffer.from('%PDF-1.5 synthetic offline sentinel'),crypto.randomBytes(734901)]);
   const expected=crypto.createHash('sha256').update(buffer).digest('hex');
@@ -81,13 +82,15 @@ module.exports=async function verify(a,b,email) {
     if (process.argv.includes('--queue')) {
       await recipient.getByRole('button',{name:'Request PDF'}).waitFor();
       await source.context().setOffline(true);
+      await recipient.waitForTimeout(27000);
       await click(recipient,'Request PDF');
       await recipient.getByText('Cancel transfer',{exact:true}).waitFor();
       await click(recipient,'Cancel transfer');
       await recipient.getByRole('button',{name:'Cancel transfer'}).waitFor({state:'hidden'});
       await click(recipient,'Request PDF');
       await recipient.getByText('Cancel transfer',{exact:true}).waitFor();
-      await recipient.reload();
+      await recipient.getByText(/Waiting for source/).waitFor();
+      recipient=await restart();
       await settings(recipient);
       await recipient.getByText('Cancel transfer',{exact:true}).waitFor();
       await source.context().setOffline(false);

@@ -101,7 +101,8 @@ export default function PrivateDocuments({database,media,exchange}) {
           <button disabled={busy || media.tickets.some(t=>t.media_id===m.media_id && t.recipient===media.device)}
             onClick={()=>act('request',{source:m.source,media_id:m.media_id,digest:m.digest})}>Request PDF</button>
         </div>)}
-      {media.tickets.map(t=><div key={t.id}>{t.filename} · {media.progress[t.id] || 'Queued'}
+      {media.tickets.map(t=><div key={t.id}>{t.filename} · {t.waiting?'Waiting for source':media.progress[t.id] || 'Queued'}
+        {/retrying|Interrupted/.test(media.progress[t.id]) && <button disabled={busy} onClick={()=>act('retry',{id:t.id})}>Retry transfer</button>}
         <button disabled={busy} onClick={()=>act('cancel',{id:t.id})}>Cancel transfer</button>
       </div>)}
       {media.receipt && <p role="status">{media.receipt}</p>}

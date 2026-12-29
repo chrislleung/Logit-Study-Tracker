@@ -421,7 +421,11 @@ async function main() {
     await signUp(a.window, email, password);
     await signIn(b.window, email, password);
     if (process.argv.includes('--media')) {
-      await require('./verify-media')(a,b,email);
+      await require('./verify-media')(a,b,email,async()=>{
+        await b.app.close();
+        b=await launch(profileB);
+        return b.window;
+      });
       return;
     }
     const workspaces = await waitForConvergence(a, b, 120 * 3600);

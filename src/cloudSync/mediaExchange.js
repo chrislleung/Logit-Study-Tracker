@@ -111,10 +111,11 @@ export function startExchange(db,account,update) {
       await rpc('authorize',{id});
       await save(db,ticket,bytes);
       await rpc('received',{id,digest:ticket.digest});
-      publish({receipt:'Verified Storage receipt · '+ticket.filename});
-      window.dispatchEvent(new Event('logit-documents'));
+      let suffix='';
       try { await storage(ticket,'cleanup'); }
-      catch { publish({receipt:'Verified Storage receipt · '+ticket.filename+' · cleanup queued'}); }
+      catch { suffix=' · cleanup queued'; }
+      publish({receipt:'Verified Storage receipt · '+ticket.filename+suffix});
+      window.dispatchEvent(new Event('logit-documents'));
     }
   }
   async function connect(ticket,source) {
@@ -193,6 +194,7 @@ export function startExchange(db,account,update) {
       }
       for (const ticket of result.tickets) {
         const {id}=ticket;
+        if (ticket.waiting) continue;
         const source=ticket.source===result.device;
         const peer=peers.get(id);
         if (!started.has(id)) started.set(id,Date.now());
@@ -222,6 +224,12 @@ export function startExchange(db,account,update) {
   poll();
   return {
     async act(action,args) {
+      if (action==='retry') {
+        fallback.set(args.id,0);
+        clearTimeout(timer);
+        await poll();
+        return;
+      }
       if (action==='policy') {
         await storePrivateAsset(db,'media-policy',{threshold:args.threshold});
         publish({threshold:args.threshold});
