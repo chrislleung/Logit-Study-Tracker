@@ -13,6 +13,46 @@ module.exports=async function verify(a,b,email,restart) {
   }
   try {
     await Promise.all([settings(source),settings(recipient)]);
+    const storage=process.argv.includes('--storage');
+    if (storage) {
+      // Real Chromium ICE, restricted to relay candidates without TURN.
+      for (const page of [source,recipient]) await page.evaluate(()=>{
+        const Native=window.RTCPeerConnection;
+        window.RTCPeerConnection=class extends Native {
+          constructor(){super({iceTransportPolicy:'relay',iceServers:[]});}
+        };
+      });
+    }
+    const method=storage?'Storage':'WebRTC';
+    if (process.argv.includes('--attachments')) {
+      const upload=(p,name)=>p.getByLabel('Save attachment',{exact:true}).setInputFiles({
+        name:name+'.txt',mimeType:'text/plain',buffer:Buffer.from('private academic attachment '+name)
+      });
+      await source.getByLabel('Attach to class').selectOption('subject-device-a');
+      await upload(source,'course-material');
+      await click(source,'Make attachment available');
+      await click(recipient,'Request attachment');
+      await recipient.getByText('Verified '+method+' receipt · course-material.txt').waitFor({timeout:80000});
+      await recipient.getByText('Class · device-a subject',{exact:true}).waitFor();
+      async function edit(p,name) {
+        await p.getByLabel('Document version').selectOption({index:1});
+        await upload(p,name);
+        const line=p.getByText(new RegExp('^'+name+'[.]txt ')).first();
+        await line.getByRole('button',{name:'Make attachment available'}).click();
+      }
+      await Promise.all([edit(source,'revision-one'),edit(recipient,'revision-two')]);
+      await click(recipient,'Request attachment');
+      await recipient.getByText('Verified '+method+' receipt · revision-one.txt').waitFor({timeout:80000});
+      await recipient.getByText(/^revision-one[.]txt /).first().getByRole('button',{name:'Prefer this version'}).click();
+      await recipient.getByText('Preferred on this device').waitFor();
+      await recipient.reload();
+      await settings(recipient);
+      await recipient.getByText('Preferred on this device').waitFor();
+      assert.equal(await recipient.getByText('Class · device-a subject',{exact:true}).count(),3);
+      assert.equal(await recipient.getByText('Export plaintext attachment',{exact:true}).count(),3);
+      console.log('PASS encrypted attachment, stable class link, independent revisions and persistent local preference');
+      return;
+    }
     if (process.argv.includes('--images')) {
       const png=await source.evaluate(()=>{
         const canvas=document.createElement('canvas');
@@ -68,17 +108,6 @@ module.exports=async function verify(a,b,email,restart) {
     }
     await source.getByLabel('Save local PDF').setInputFiles({name,mimeType:'application/pdf',buffer});
     await click(source,'Make PDF available');
-    const storage=process.argv.includes('--storage');
-    if (storage) {
-      // Real Chromium ICE, restricted to relay candidates without TURN.
-      for (const page of [source,recipient]) await page.evaluate(()=>{
-        const Native=window.RTCPeerConnection;
-        window.RTCPeerConnection=class extends Native {
-          constructor(){super({iceTransportPolicy:'relay',iceServers:[]});}
-        };
-      });
-    }
-    const method=storage?'Storage':'WebRTC';
     if (process.argv.includes('--queue')) {
       await recipient.getByRole('button',{name:'Request PDF'}).waitFor();
       await source.context().setOffline(true);

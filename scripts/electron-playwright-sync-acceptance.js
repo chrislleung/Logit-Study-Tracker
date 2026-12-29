@@ -430,7 +430,7 @@ async function main() {
         b=await launch(profileB);
         return b.window;
       });
-      const markers=['exchange-check.pdf','%PDF-1.5 synthetic offline sentinel',
+      const markers=['exchange-check.pdf','%PDF-1.5 synthetic offline sentinel','private academic attachment','course-material.txt',
         Buffer.from('%PDF-1.5 synthetic offline sentine').toString('base64').slice(0,40),
         'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='];
       await Promise.all([a.app.close(),b.app.close()]);

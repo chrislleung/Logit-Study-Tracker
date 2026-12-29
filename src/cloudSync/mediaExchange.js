@@ -1,41 +1,32 @@
 import {getSupabaseConfig,loadSession} from './supabaseClient';
-import {readPrivateAsset,storePrivateAsset} from './workspaceSecurity';
+import {storePrivateAsset} from './workspaceSecurity';
+import {readVersion,storeDocument,validateDocument} from './attachments';
 
 import {digest,slotFor,readEdition,receiveEdition,synchronizeImages} from './customizationMedia';
-export {digest};
 
-const sourceRecord=(db,ticket)=>slotFor(ticket)?readEdition(db,ticket):readDocument(db,ticket.media_id);
+
+const sourceRecord=(db,ticket)=>slotFor(ticket)?readEdition(db,ticket):readVersion(db,ticket);
 const limit=8*1024*1024;
 const chunk=16*1024;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-export async function readDocument(db,id) {
-  const record=await readPrivateAsset(db,'document:'+id);
-  const bytes=Uint8Array.from(atob(record.body),ch=>ch.charCodeAt(0));
-  if (record.id!==id || bytes.length!==record.size || await digest(bytes)!==record.hash)
-    throw new Error('File verification failed');
-  return {...record,bytes};
-}
-
 function check(ticket) {
-  if (!Number.isInteger(ticket.bytes) || ticket.bytes<5 || ticket.bytes>limit ||
+  if (!Number.isInteger(ticket.bytes) || ticket.bytes<1 || ticket.bytes>limit ||
       !/^[a-f0-9]{64}$/.test(ticket.digest) || !/^[a-f0-9-]{36}$/.test(ticket.media_id) ||
-      (!slotFor(ticket) && !/\.pdf$/i.test(ticket.filename)) || /[\\/:*?"<>|\u202a-\u202e]/.test(ticket.filename) ||
+      /[\\/:*?"<>|\u202a-\u202e]/.test(ticket.filename) ||
       /^(con|prn|aux|nul|com\d|lpt\d)\./i.test(ticket.filename)) throw Error('Invalid file');
+  if (!slotFor(ticket)) validateDocument(ticket.filename,ticket.bytes);
 }
 
 async function save(db,ticket,bytes) {
   check(ticket);
-  if (bytes.length!==ticket.bytes || (!slotFor(ticket) && String.fromCharCode(...bytes.slice(0,5))!=='%PDF-') ||
-    await digest(bytes)!==ticket.digest) throw Error('Invalid transfer');
+  if (bytes.length!==ticket.bytes || await digest(bytes)!==ticket.digest) throw Error('Invalid transfer');
+  if (!slotFor(ticket)) return storeDocument(db,{
+    mediaId:ticket.media_id,name:ticket.filename,hash:ticket.digest,subjectKey:ticket.subject_key
+  },bytes);
   let body='';
   for (let i=0;i<bytes.length;i+=chunk) body+=String.fromCharCode(...bytes.subarray(i,i+chunk));
-  if (slotFor(ticket)) return receiveEdition(db,ticket,bytes,btoa(body));
-  const id=ticket.media_id;
-  const previous=await readPrivateAsset(db,'document:'+id);
-  if (previous && previous.hash!==ticket.digest) throw Error('Local version conflict');
-  await storePrivateAsset(db,'document:'+id,{id,name:ticket.filename,hash:ticket.digest,size:bytes.length,body:btoa(body)});
-  if ((await readDocument(db,id)).hash!==ticket.digest) throw Error('Verification failed');
+  await receiveEdition(db,ticket,bytes,btoa(body));
 }
 
 async function localSdp(pc,description) {
