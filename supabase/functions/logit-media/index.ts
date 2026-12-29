@@ -54,7 +54,19 @@ Deno.serve(async request=>{
     if (!ticket && !operation) {
       const length=Number(request.headers.get('content-length'));
       if (length<1 || length>256) return reply(400);
-      const {cleanup}=JSON.parse(new TextDecoder().decode(await bounded(request,length)));
+      const {cleanup,purge}=JSON.parse(new TextDecoder().decode(await bounded(request,length)));
+      if (purge) {
+        const batch=await api('/rest/v1/rpc/logit_expired_accounts','POST',{capability:purge});
+        if (!batch.ok) return reply(403);
+        const ids:string[]=await batch.json();
+        let failed=false;
+        for (const id of ids) {
+          const deleted=await api('/auth/v1/admin/users/'+encodeURIComponent(id),'DELETE');
+          if (!deleted.ok) failed=true;
+          await deleted.body?.cancel();
+        }
+        return reply(failed?503:204);
+      }
       const result=await api('/rest/v1/rpc/logit_cleanup_batch','POST',{capability:cleanup});
       if (!result.ok) return reply(403);
       return await remove(await result.json());

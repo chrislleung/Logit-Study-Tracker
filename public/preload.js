@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('logitDesktop', {
   forgetAccounts: () => ipcRenderer.invoke('forget-accounts'),
   clearAuthSession: () => ipcRenderer.invoke('auth-session-clear'),
   loadWorkspaceKey: accountId => ipcRenderer.invoke('workspace-key-load', accountId),
+  forgetWorkspaceKey: accountId => ipcRenderer.invoke('workspace-key-forget',accountId),
   saveWorkspaceKey: (accountId, encodedKey) => ipcRenderer.invoke('workspace-key-save', accountId, encodedKey)
 });

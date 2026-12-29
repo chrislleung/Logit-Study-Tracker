@@ -125,6 +125,18 @@ privateHandler('forget-accounts', () => fs.rmSync(recentPath(),{force:true}));
 privateHandler('auth-session-clear', clearSecureSession);
 privateHandler('workspace-key-load', loadWorkspaceKey);
 privateHandler('workspace-key-save', saveWorkspaceKey);
+privateHandler('workspace-key-forget', async accountId => {
+  const config=authConfig();
+  const session=readSecureSession();
+  if (!config || !accountId || session?.user?.id!==accountId) throw Error('Account mismatch');
+  const response=await fetch(config.url+'/rest/v1/rpc/logit_deletion_status',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),body:'{}',
+    headers:{apikey:config.anonKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'}
+  });
+  if (!response.ok || !Date.parse(await response.json()) || readSecureSession()?.user?.id!==accountId)
+    throw Error('Pending deletion required');
+  fs.rmSync(workspaceKeyPath(accountId),{force:true});
+});
 
 // --- Function to start Python in the background ---
 function startPythonScript() {

@@ -419,6 +419,10 @@ async function main() {
     await Promise.all([a.window.waitForLoadState('domcontentloaded'), b.window.waitForLoadState('domcontentloaded')]);
     console.log('Profiles isolated and seeded');
     await signUp(a.window, email, password);
+    if (process.argv.includes('--lifecycle')) {
+      await require('./verify-account-deletion')(a.window,email,password);
+      return;
+    }
     await signIn(b.window, email, password);
     if (process.argv.includes('--media')) {
       await require('./verify-media')(a,b,email,async()=>{

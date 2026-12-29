@@ -29,8 +29,14 @@ export function createSupabaseClient(config = getSupabaseConfig()) {
   const authenticated = (session,path,method='GET',data) => request(config,AUTH_PATH+path,{
     method,headers:{Authorization:'Bearer '+session.access_token},body:JSON.stringify(data)
   });
+  const lifecycle=(session,name)=>request(config,REST_PATH+'/rpc/logit_'+name,{
+    method:'POST',body:'{}',headers:{Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(15000)
+  });
   return {
     config,
+    deletionStatus:session=>lifecycle(session,'deletion_status'),
+    requestDeletion:session=>lifecycle(session,'request_account_deletion'),
+    recoverAccount:session=>lifecycle(session,'cancel_account_deletion'),
     user:session => authenticated(session,'/user'),
     updateUser:(session,data) => authenticated(session,'/user','PUT',data),
     verifyEmail:(email,token,type) => request(config,AUTH_PATH+'/verify',{method:'POST',body:JSON.stringify({email,token,type})}),

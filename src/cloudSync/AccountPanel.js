@@ -1,4 +1,5 @@
 import {startExchange} from './mediaExchange';
+import AccountDeletion,{IndependentCopies} from './AccountDeletion';
 import PrivateDocuments from './PrivateDocuments';
 import DevelopmentImport from './DevelopmentImportPanel';
 import AccountSettings from './AccountSettings';
@@ -64,12 +65,24 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
     const userId = nextSession.user?.id || nextSession.user_id;
     if (!userId) throw new Error('Supabase did not return a user identity');
     if (session && session.user.id!==userId) throw new Error('Sign out before changing accounts.');
+    const client=createSupabaseClient();
+    const deadline=await client.deletionStatus(nextSession);
+    if (deadline) {
+      if (!window.confirm('Deletion is scheduled for '+new Date(deadline).toLocaleString()+'. Recover this account and resume synchronization?')) {
+        await client.signOut(nextSession.access_token).catch(()=>{});
+        throw Error('Account remains scheduled for deletion.');
+      }
+      if (!await client.recoverAccount(nextSession)) throw Error('Recovery unavailable. Check the deadline and sign in again.');
+    }
     const savedSession = { ...nextSession, workspaceId: workspaceName(getRuntimeProfile(), userId) };
     await saveSession(savedSession);
     if (!session) {
       try {
         const owner = getProfileStorage('guestMigrationOwner');
-        if (!owner || owner===userId) {
+        if (deadline) {
+          // Restore from the server without uploading guest rows a second time.
+          if (!owner) setProfileStorage('guestMigrationOwner',userId);
+        } else if (!owner || owner===userId) {
           await migrateGuestWorkspace(database,getRuntimeProfile(),userId);
           setProfileStorage('guestMigrationOwner',userId);
         }
@@ -275,6 +288,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
         <h4>Import study records</h4>
         <p>New records sync to this account. Existing and deleted records are preserved.</p>
         <label>Import JSON or CSV <input type="file" accept="application/json,.json,.csv" onChange={importExport}/></label>
+        {window.logitDesktop?.forgetWorkspaceKey && <AccountDeletion database={database} session={session}/>}
       </AccountSettings> : session ? <>
         <div style={{ marginBottom: '12px' }}>Signed in as <strong>{session.user?.email || 'account'}</strong></div>
         <button style={{width:'100%',padding:8,marginBottom:8}} onClick={() => setSettings(true)}>Account settings</button>
@@ -312,6 +326,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}>Import JSON or CSV <input type="file" accept="application/json,.json,.csv" onChange={importExport} /></label>
         </div>
       </>}
+      {!session && !database.__logitWorkspaceAccountId && <IndependentCopies/>}
       {window.logitDesktop?.developmentProfiles && <DevelopmentImport db={database}/>}
       {google && <button onClick={() => window.logitDesktop.cancelGoogle()}>Cancel Google sign-in</button>}
       {message && <p role="status" style={{ color: color, fontSize: '0.8rem' }}>{message}</p>}
