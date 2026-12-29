@@ -420,6 +420,10 @@ async function main() {
     console.log('Profiles isolated and seeded');
     await signUp(a.window, email, password);
     await signIn(b.window, email, password);
+    if (process.argv.includes('--media')) {
+      await require('./verify-media')(a,b,email);
+      return;
+    }
     const workspaces = await waitForConvergence(a, b, 120 * 3600);
     console.log('Migration converged');
     if (process.argv.includes('--switch')) {

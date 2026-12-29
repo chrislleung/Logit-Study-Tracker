@@ -1,3 +1,4 @@
+import {startExchange} from './mediaExchange';
 import PrivateDocuments from './PrivateDocuments';
 import DevelopmentImport from './DevelopmentImportPanel';
 import AccountSettings from './AccountSettings';
@@ -40,6 +41,15 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [session, setSession] = useState(null);
+  const [media,setMedia]=useState({files:[],tickets:[],progress:{}});
+  const [exchange,setExchange]=useState(null);
+  const account=session?.user?.id;
+  useEffect(()=>{
+    if (!account || !window.logitDesktop || account!==database.__logitWorkspaceAccountId) return;
+    const worker=startExchange(database,account,setMedia);
+    setExchange(worker);
+    return ()=>{worker.stop();setExchange(null);setMedia({files:[],tickets:[],progress:{}});};
+  },[database,account]);
   const [offlinePin, setOfflinePin] = useState('');
   const [offlineUnlockEnabled, setOfflineUnlockEnabled] = useState(false);
   const [lockedAccountId] = useState(() => getProfileStorage('lastLockedAccountId', getRuntimeProfile(), null) || '');
@@ -229,7 +239,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <label><input type="checkbox" checked={recent.includes(session.user.email)} onChange={e=>window.logitDesktop.rememberCurrent(e.target.checked).then(setRecent).catch(()=>setMessage('Could not update saved addresses.'))}/> Remember my email on this device</label>
           <p>Anyone using this profile can see remembered addresses. Each sign-in requires authentication.</p>
         </>}
-        <PrivateDocuments database={database}/>
+        <PrivateDocuments database={database} exchange={exchange} media={media}/>
         <h4>Encrypted local backups</h4>
         <p>Study records only. Saving replaces the manual copy on this device. Each import or restore also saves the previous workspace.</p>
         <button disabled={busy} onClick={async ()=>{

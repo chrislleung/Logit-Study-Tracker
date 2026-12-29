@@ -1,18 +1,9 @@
 import React, {useEffect,useState} from 'react';
-import {deletePrivateDocument,readPrivateAsset,storePrivateAsset} from './workspaceSecurity';
+import {deletePrivateDocument,storePrivateAsset} from './workspaceSecurity';
+
+import {digest,readDocument} from './mediaExchange';
 
 const prefix='asset:document:';
-async function digest(bytes) {
-  const hash=await window.crypto.subtle.digest('SHA-256',bytes);
-  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
-}
-async function readDocument(db,id) {
-  const record=await readPrivateAsset(db,'document:'+id);
-  const bytes=Uint8Array.from(atob(record.body),ch=>ch.charCodeAt(0));
-  if (record.id!==id || bytes.length!==record.size || await digest(bytes)!==record.hash)
-    throw new Error('File verification failed');
-  return {...record,bytes};
-}
 async function inventory(db) {
   const results=[];
   for (const key of await db.workspaceVault.toCollection().primaryKeys()) {
@@ -22,12 +13,15 @@ async function inventory(db) {
   }
   return results;
 }
-export default function PrivateDocuments({database}) {
+export default function PrivateDocuments({database,media,exchange}) {
   const [files,setFiles]=useState(null);
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
   useEffect(()=>{
-    inventory(database).then(setFiles).catch(()=>setMessage('Cannot verify local files. No files were removed.'));
+    const refresh=()=>inventory(database).then(setFiles).catch(()=>setMessage('Cannot verify local files. No files were removed.'));
+    refresh();
+    window.addEventListener('logit-documents',refresh);
+    return ()=>window.removeEventListener('logit-documents',refresh);
   },[database]);
   async function add(event) {
     const file=event.target.files[0];
@@ -60,21 +54,46 @@ export default function PrivateDocuments({database}) {
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     } catch {setMessage('Unable to verify this file.');}
   }
+  async function act(action,args) {
+    setBusy(true);
+    try {await exchange.act(action,args);setMessage('');}
+    catch {setMessage('Media action failed. Check your connection and device access.');}
+    finally {setBusy(false);}
+  }
   return <section>
     <h4>Private documents</h4>
-    <p>Encrypted PDF copies stay on this device. Originals and exported copies remain outside Logit. Only open files you trust.</p>
+    <p>PDFs are encrypted locally. Making a PDF available shares its name, size and hash with your account. Other signed-in devices can request a copy. Originals and exported copies remain outside Logit. Only open files you trust.</p>
     <label className="custom-file-upload">Save local PDF<input type="file" accept=".pdf" disabled={busy || !files} onChange={add}/></label>
     {files?.map(file=><div key={file.id} style={{overflowWrap:'anywhere'}}>
       {file.name} ({file.size} bytes)
+      {exchange && (media.files.some(m=>m.media_id===file.id && m.source===media.device)
+        ? <button disabled={busy} onClick={()=>act('withdraw',{media_id:file.id})}>Stop sharing PDF</button>
+        : <button disabled={busy} onClick={()=>act('publish',{media_id:file.id,filename:file.name,bytes:file.size,digest:file.hash})}>Make PDF available</button>)}
       <button onClick={()=>download(file.id)}>Export plaintext PDF</button>
       <button onClick={async ()=>{
         if (!window.confirm('Remove this encrypted local copy?')) return;
         try {
+          if (exchange && media.files.some(m=>m.media_id===file.id && m.source===media.device))
+            await exchange.act('withdraw',{media_id:file.id});
           await deletePrivateDocument(database,file.id);
           setFiles(old=>old.filter(f=>f.id!==file.id));setMessage('Local copy removed.');
         } catch {setMessage('Could not remove this copy.');}
       }}>Remove local PDF</button>
     </div>)}
+    {exchange && <>
+      <h4>Media transfers</h4>
+      {media.offline && <small>Waiting for a connection</small>}
+      {media.files.filter(m=>m.source!==media.device && !files?.some(f=>f.hash===m.digest)).map(m=>
+        <div key={m.source+m.media_id+m.digest} style={{overflowWrap:'anywhere'}}>
+          {m.filename} · {m.bytes} bytes · unavailable locally
+          <button disabled={busy || media.tickets.some(t=>t.media_id===m.media_id && t.recipient===media.device)}
+            onClick={()=>act('request',{source:m.source,media_id:m.media_id,digest:m.digest})}>Request PDF</button>
+        </div>)}
+      {media.tickets.map(t=><div key={t.id}>{t.filename} · {media.progress[t.id] || 'Queued'}
+        <button disabled={busy} onClick={()=>act('cancel',{id:t.id})}>Cancel transfer</button>
+      </div>)}
+      {media.receipt && <p role="status">{media.receipt}</p>}
+    </>}
     {message && <p role="status">{message}</p>}
   </section>;
 }
