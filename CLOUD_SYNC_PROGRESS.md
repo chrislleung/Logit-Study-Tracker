@@ -131,3 +131,7 @@ Migration 018 adds portable file type and stable subject references. The manual 
 ## Packaged local sign-in after 23aa350
 
 scripts/verify-packaged-account.ps1 builds a separate unsigned directory package with no publishing or installer. The disposable packaged process trusts just its generated loopback TLS fixture for local Supabase. No app endpoint or certificate checks are changed in the release code. Verified packaged HTTPS sign-up, two hours with stable class metadata in the local backend, session restart, no test hooks, cancellation and replay rejection of packaged PKCE callbacks with browser dispatch intercepted. No plaintext login token or password marker found in regular files after shutdown. This is not a hosted Google test. Next check interrupted transfers, cleanup fault retry and the latest packaged guest importer.
+
+## Transfer interruption after 6c97b03
+
+The authenticated Electron --media --interrupt fixture closed a real data channel after 131072 bytes, interrupted the initial Storage download, confirmed there was no partial document, took the source offline and relaunched the recipient. Storage receipt, offline export hash and both closed-profile scans passed. test-media-authority.js abandoned a cleanup batch with a real orphan and the next scheduled run removed it with revoked, expired and cancelled copies. The recipient retries whole protected files rather than persisting plaintext fragments. Next cover overlapping and shared-root historical development fixtures and verify the final packaged importer.

@@ -127,6 +127,8 @@ export function startExchange(db,account,update) {
       const record=await sourceRecord(db,ticket);
       if (record.hash!==ticket.digest || record.size!==size) throw Error('Source changed');
       const channel=pc.createDataChannel('logit-file');
+      channel.onerror=failed;
+      channel.onclose=failed;
       channel.onopen=async()=>{
         try {
           for (let pos=0;pos<size;pos+=chunk) {
@@ -147,6 +149,8 @@ export function startExchange(db,account,update) {
         if (peer.channel || channel.label!=='logit-file') return failed();
         peer.channel=channel;
         channel.binaryType='arraybuffer';
+        channel.onerror=failed;
+        channel.onclose=()=>{if (offset!==size) failed();};
         channel.onmessage=async({data})=>{
           try {
             if (!active() || !(data instanceof ArrayBuffer) || data.byteLength!==Math.min(chunk,size-offset) || offset===size) throw Error();
@@ -192,7 +196,7 @@ export function startExchange(db,account,update) {
         try {
           const elapsed=Date.now()-started.get(id);
           if (fallback.has(id) || state.progress[id]==='Interrupted' ||
-              (elapsed>20000 && !peer?.pc.remoteDescription) || elapsed>60000 ||
+              elapsed>60000 ||
               (elapsed>20000 && peer?.pc.connectionState!=='connected')) {
             await viaStorage(ticket,source);
           } else if (peer) {
@@ -205,7 +209,7 @@ export function startExchange(db,account,update) {
         } catch { close(id);progress(id,fallback.has(id)?'Waiting for Storage · retrying':'Interrupted'); }
       }
     } catch {
-      for (const id of peers.keys()) close(id);
+      for (const id of peers.keys()) { close(id);progress(id,'Interrupted'); }
       publish({offline:true,files:[]});
     } finally {
       polling=false;

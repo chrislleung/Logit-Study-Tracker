@@ -32,6 +32,8 @@ async function main() {
   const bytes=Buffer.from('%PDF-1.4 isolated authority fixture');
   const digest=require('node:crypto').createHash('sha256').update(bytes).digest('hex');
   const files=Array.from({length:6},()=>({source,media_id:randomUUID(),bytes:bytes.length,filename:'fixture.pdf',digest}));
+  await assert.rejects(media(a,'publish',{...files[0],filename:'../file.pdf'}));
+  await assert.rejects(media(a,'publish',{...files[0],subject_key:'missing-subject'}));
   for (const f of files) await media(a,'publish',f);
   assert.equal((await media(other,'list')).files.length,0);
   await assert.rejects(media(other,'request',files[0]));
@@ -92,9 +94,24 @@ async function main() {
   assert.equal((await gateway(a,revoked,'upload',bytes)).status,403);
   await assert.rejects(media(b,'list'));
   console.log('PASS concurrent quota, hash rejection, account/device authority, acknowledgment, private deletion, cancellation and fixed expiry');
+  // Simulate worker loss after selection and before the Storage delete call.
+  // Only use an object owned by this disposable fixture.
+  const admin=process.env.SUPABASE_SERVICE_ROLE_KEY;
+  assert.ok(admin);
+  const orphan=randomUUID();
+  const write=await fetch(url+'/storage/v1/object/logit-temporary/'+object(orphan),{
+    method:'POST',headers:{apikey:admin,Authorization:'Bearer '+admin,'Content-Type':'application/octet-stream'},body:bytes
+  });
+  assert.ok(write.ok);
+  const token=randomUUID();
+  const abandoned=JSON.parse(sql("insert into logit_private.cleanups(token) values('"+token+"'); select public.logit_cleanup_batch('"+token+"')").split('\n').at(-1));
+  assert.ok(abandoned.includes(object(orphan)));
+  assert.ok(exists(orphan));
+  assert.equal((await gateway(a,orphan,'download')).status,403);
+  const cleanup=[expired,revoked,cancelled,orphan];
   const until=Date.now()+90000;
-  while (Date.now()<until && [expired,revoked,cancelled].some(exists)) await wait(4000);
-  for (const t of [expired,revoked,cancelled]) assert.ok(!exists(t));
-  console.log('PASS independent scheduled deletion of expired, revoked and cancelled objects');
+  while (Date.now()<until && cleanup.some(exists)) await wait(4000);
+  for (const t of cleanup) assert.ok(!exists(t));
+  console.log('PASS independent scheduled retry after lost batch and deletion of orphan, expired, revoked and cancelled objects');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

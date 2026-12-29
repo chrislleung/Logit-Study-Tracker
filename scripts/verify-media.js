@@ -23,7 +23,8 @@ module.exports=async function verify(a,b,email,restart) {
         };
       });
     }
-    const method=storage?'Storage':'WebRTC';
+    const interrupt=process.argv.includes('--interrupt');
+    const method=storage || interrupt?'Storage':'WebRTC';
     if (process.argv.includes('--attachments')) {
       const upload=(p,name)=>p.getByLabel('Save attachment',{exact:true}).setInputFiles({
         name:name+'.txt',mimeType:'text/plain',buffer:Buffer.from('private academic attachment '+name)
@@ -108,6 +109,22 @@ module.exports=async function verify(a,b,email,restart) {
     }
     await source.getByLabel('Save local PDF').setInputFiles({name,mimeType:'application/pdf',buffer});
     await click(source,'Make PDF available');
+    if (interrupt) {
+      await source.evaluate(()=>{
+        const send=RTCDataChannel.prototype.send;
+        let total=0;
+        RTCDataChannel.prototype.send=function(chunk) {
+          if (total>=131072) {
+            window.clippedBytes=total;
+            this.close();
+            throw Error('Synthetic interruption');
+          }
+          total+=chunk.byteLength;
+          return send.call(this,chunk);
+        };
+      });
+      await recipient.route('**/functions/v1/logit-media?*operation=download',route=>route.abort('internetdisconnected'));
+    }
     if (process.argv.includes('--queue')) {
       await recipient.getByRole('button',{name:'Request PDF'}).waitFor();
       await source.context().setOffline(true);
@@ -125,6 +142,15 @@ module.exports=async function verify(a,b,email,restart) {
       await source.context().setOffline(false);
       console.log('Cancelled, requeued, reloaded while source offline, then reconnected');
     } else await click(recipient,'Request PDF');
+    if (interrupt) {
+      await source.getByText(/Awaiting verified receipt/).waitFor({timeout:50000});
+      assert.equal(await source.evaluate(()=>window.clippedBytes),131072);
+      assert.equal(await recipient.getByRole('button',{name:'Export plaintext PDF'}).count(),0);
+      await source.context().setOffline(true);
+      recipient=await restart();
+      await settings(recipient);
+      console.log('PASS stopped partial channel, disconnected source and restarted before Storage receipt');
+    }
     await recipient.getByText('Verified '+method+' receipt · '+name).waitFor({timeout:80000});
     await recipient.reload();
     await settings(recipient);
