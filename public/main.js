@@ -208,7 +208,11 @@ function createWindow() {
   }
 }
 
+const developmentSource = require('./development-source');
+developmentSource.register(privateHandler,isBuiltRendererTest);
 app.whenReady().then(async () => {
+  if (developmentSource.reader) return developmentSource.runReader().catch(()=>app.exit(1));
+  await developmentSource.cleanup().catch(()=>dialog.showErrorBox('Logit','Close other instances and restart to remove temporary development snapshots.'));
   desktopAuth = createDesktopAuth({config:authConfig(),directory:app.getPath('userData'),storage:safeStorage,
     currentSession:readSecureSession,openExternal:url => require('electron').shell.openExternal(url)});
   await desktopAuth.resume();

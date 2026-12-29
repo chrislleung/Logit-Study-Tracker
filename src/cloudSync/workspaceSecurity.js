@@ -235,7 +235,7 @@ export async function protectedWrite(database, tables, action) {
 }
 
 export async function readWorkspaceBackup(database,id) {
-  if (!['guest-before-import','before-merge','manual-backup'].includes(id)) throw new Error('Unknown backup');
+  if (!['guest-before-import','before-merge','manual-backup','development-backup'].includes(id)) throw new Error('Unknown backup');
   const key=unlockedKeys.get(database);
   if (!key) throw new Error('Unlock before reading a backup');
   const envelope=await database.workspaceVault.get(id);
@@ -286,7 +286,7 @@ export async function readPrivateAsset(database,id) {
   if (!key) throw new Error('Workspace is locked');
   const envelope=await database.workspaceVault.get('asset:'+id);
   if (!envelope) return null;
-  return decryptJson(envelope,key,workspaceName(undefined,database.__logitWorkspaceAccountId)+':asset:'+id);
+  return Dexie.waitFor(decryptJson(envelope,key,workspaceName(undefined,database.__logitWorkspaceAccountId)+':asset:'+id));
 }
 
 export async function storePrivateAsset(database,id,value) {

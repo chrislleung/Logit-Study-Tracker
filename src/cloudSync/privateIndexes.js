@@ -27,7 +27,7 @@ export function installPrivateIndexes(db) {
         return {...table,
           mutate(req) {
             if (!enabled || !req.values) return table.mutate(req);
-            if (!req.trans.objectStoreNames.contains('workspaceVault')) throw new Error('Private writes require a vault transaction');
+            if (!req.trans.objectStoreNames.contains('workspaceVault')) throw new Error('Private writes require a vault transaction for '+name);
             const values=req.values.map(row=>{
               const ref=window.crypto.randomUUID();
               const index={ref};

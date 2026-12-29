@@ -4,6 +4,7 @@ import { setActiveWorkspace } from './cloudSync/context';
 import { createWorkspaceDescriptor } from './cloudSync/workspace';
 import { getRuntimeProfile } from './cloudSync/profile';
 import { db } from './db';
+import { resumeGuestPreferences } from './cloudSync/developmentImport';
 import { loadSession } from './cloudSync/supabaseClient';
 import { getProfileStorage, setProfileStorage, workspaceName } from './cloudSync/profile';
 import React from 'react';
@@ -143,6 +144,10 @@ async function mount() {
   await renderApp();
 }
 async function renderApp() {
+  if (!getProfileStorage('activeAccountId')) {
+    try { await resumeGuestPreferences(db); }
+    catch { window.alert('Imported settings could not be applied. Free local storage and restart or restore the development backup.'); }
+  }
   const preferences=await loadPreferences(db,getProfileStorage('activeAccountId'));
   setActiveWorkspace(createWorkspaceDescriptor({ profile:getRuntimeProfile(), accountId:getProfileStorage('activeAccountId') }));
   root.render(

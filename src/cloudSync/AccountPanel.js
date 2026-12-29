@@ -1,4 +1,5 @@
 import PrivateDocuments from './PrivateDocuments';
+import DevelopmentImport from './DevelopmentImportPanel';
 import AccountSettings from './AccountSettings';
 import { liveQuery } from 'dexie';
 import SyncCenter from './SyncCenter';
@@ -301,6 +302,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
           <label style={{ display: 'block', marginTop: '6px', fontSize: '0.8rem' }}>Import JSON or CSV <input type="file" accept="application/json,.json,.csv" onChange={importExport} /></label>
         </div>
       </>}
+      {window.logitDesktop?.developmentProfiles && <DevelopmentImport db={database}/>}
       {google && <button onClick={() => window.logitDesktop.cancelGoogle()}>Cancel Google sign-in</button>}
       {message && <p role="status" style={{ color: color, fontSize: '0.8rem' }}>{message}</p>}
     </div>}

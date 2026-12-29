@@ -5,7 +5,7 @@ import { createOutboxOperation } from './outbox';
 import { RELATIONS, withStableRelationships } from './syncRelations';
 
 const privateKeys = new Set(['_sync','_expired','__proto__','constructor','prototype','access_token','refresh_token','password','token','encryptionKey']);
-const clean = row => JSON.parse(JSON.stringify(row,(key,value) => privateKeys.has(key) ? undefined : value));
+export const clean = row => JSON.parse(JSON.stringify(row,(key,value) => privateKeys.has(key) || /^(?:accessToken|refreshToken|apiKey|authorization|secret|credentials|sessionToken|privateKey)$/i.test(key) ? undefined : value));
 
 export const PORTABLE_ENTITIES = ['semesters', 'subjects', 'sessions', 'assessments', 'gradeEntries'];
 export const PORTABLE_FORMAT_VERSION = 1;
@@ -88,19 +88,33 @@ export async function inspectBackup(database,id) {
   return {data:{...data,format:'logit-workspace'},records,created:data.exportedAt || data.createdAt};
 }
 
-export async function mergeWorkspace(database, data) {
+export async function mergeWorkspace(database, data, {preview=false, development=null}={}) {
   if (data?.format !== 'logit-workspace' || data.version !== 1 || !data.entities) throw new Error('Invalid workspace data');
   const workspace = getActiveWorkspace();
   const result = { inserted:0, skippedDuplicates:0, review:0 };
-  const tables = [...PORTABLE_ENTITIES.map(name => database[name]),database.workspaceMeta,database.syncOutbox];
+  if (development) result.reasons={};
+  const tables = [...PORTABLE_ENTITIES.map(name => database[name]),database.workspaceMeta,database.syncOutbox,database.workspaceVault];
   const sources = {};
   for (const name of PORTABLE_ENTITIES) {
     sources[name] = data.entities[name] ?? [];
     if (!Array.isArray(sources[name]) || sources[name].length > 100000) throw new Error('Invalid import table');
   }
-  return protectedWrite(database,tables,async () => {
-    if (database.__logitWorkspaceAccountId) await backupGuest(database,await exportWorkspace(database),'before-merge');
+  const run=async () => {
+    if (development && (workspace.accountId || null)!==(database.__logitWorkspaceAccountId || null)) throw Error('Workspace changed');
+    if (development && !preview) await development.backup(database);
+    else if (!preview && database.__logitWorkspaceAccountId) await backupGuest(database,await exportWorkspace(database),'before-merge');
+    const resolved = {};
+    const parents = {};
     for (const entity of PORTABLE_ENTITIES) {
+      resolved[entity]=new Map();
+      parents[entity]=new Map();
+      const identities=new Set();
+      const ambiguous=new Set();
+      for (const item of sources[entity]) {
+        parents[entity].set(item.id,parents[entity].has(item.id) ? null : item.stableId);
+        if (identities.has(item.stableId)) ambiguous.add(item.stableId);
+        identities.add(item.stableId);
+      }
       for (const source of sources[entity]) {
         if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Invalid import row');
         const row = clean(source);
@@ -108,19 +122,33 @@ export async function mergeWorkspace(database, data) {
         const existing = typeof stable === 'string' && stable ? await database[entity].where('stableId').equals(stable).first() : null;
         let reason = '';
         if (!stable || typeof stable !== 'string' || stable.length > 200 || /^\w+:\d+$/.test(stable)) reason = 'Uncertain identity';
-        if (existing && !reason) { result.skippedDuplicates++; continue; }
+        if (ambiguous.has(stable)) reason='Ambiguous identity';
+        if (existing && !reason && !development) { result.skippedDuplicates++; continue; }
+        if (development) reason=development.problem(entity,row) || reason;
         if (entity === 'sessions' && (!Number.isFinite(row.durationSeconds) || row.durationSeconds < 0 || !Number.isFinite(Date.parse(row.startTime)))) reason = 'Invalid study session';
         if (row.deletedAt) reason = 'Historical deletion';
         for (const {field,stableField,parent} of RELATIONS[entity] || []) {
           if (row[field] == null && !row[stableField]) continue;
-          const candidates = sources[parent].filter(p => p.id === row[field]);
-          const key = row[stableField] || (candidates.length === 1 && candidates[0].stableId);
-          const match = typeof key === 'string' && key && await database[parent].where('stableId').equals(key).first();
+          const numericKey=parents[parent].get(row[field]);
+          const key = row[stableField] || numericKey;
+          if (development && row[field]!=null && numericKey!==key) { reason='Conflicting '+parent; break; }
+          const match = typeof key === 'string' && key && (resolved[parent].get(key) ||
+            (!development && await database[parent].where('stableId').equals(key).first()));
           if (!match || match.deletedAt || /^\w+:\d+$/.test(key)) { reason = 'Missing or ambiguous '+parent; break; }
           row[field] = match.id;
           delete row[stableField];
         }
+        if (existing && development && !reason) {
+          if (existing.deletedAt || !development.matches(existing,row)) reason='Existing identity differs or was deleted';
+          else {
+            resolved[entity].set(stable,existing);
+            result.skippedDuplicates++;
+            continue;
+          }
+        }
         if (reason) {
+          if (development) result.reasons[reason]=(result.reasons[reason] || 0)+1;
+          if (preview) { result.review++; continue; }
           const digest = await importReviewId(entity,source);
           await database.workspaceMeta.put({workspaceId:'review:'+digest,entity,source:clean(source),reason});
           result.review++;
@@ -128,15 +156,20 @@ export async function mergeWorkspace(database, data) {
         }
         delete row.id;
         row.deletedAt = null;
-        row.id = await database[entity].add(row);
+        row.id = preview ? -(result.inserted+1) : await database[entity].add(row);
+        resolved[entity].set(stable,row);
+        if (preview) { result.inserted++; continue; }
+        if (development && !development.matches(await database[entity].get(row.id),row)) throw Error('Record verification failed');
         if (workspace?.accountId) await database.syncOutbox.add(createOutboxOperation({
           workspaceId:workspace.workspaceId,entity,recordId:stable,payload:await withStableRelationships(database,entity,row)
         }));
         result.inserted++;
       }
     }
+    if (development && !preview) await development.finish(database,result);
     return result;
-  });
+  };
+  return preview ? database.transaction('r',tables,run) : protectedWrite(database,tables,run);
 }
 
 function importReviewId(entity,source) {
