@@ -430,6 +430,12 @@ async function main() {
         b=await launch(profileB);
         return b.window;
       });
+      const markers=['exchange-check.pdf','%PDF-1.5 synthetic offline sentinel',
+        Buffer.from('%PDF-1.5 synthetic offline sentine').toString('base64').slice(0,40),
+        'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='];
+      await Promise.all([a.app.close(),b.app.close()]);
+      a=b=null;
+      for (const profile of [profileA,profileB]) require('./inspect-synthetic-profile')(profile,markers);
       return;
     }
     const workspaces = await waitForConvergence(a, b, 120 * 3600);

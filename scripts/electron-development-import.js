@@ -15,9 +15,20 @@ delete env.LOGIT_ELECTRON_TEST_URL;
 delete env.SUPABASE_SERVICE_ROLE_KEY;
 const apps=new Set();
 async function launch(profile) {
-  const app=await _electron.launch({executablePath:require('electron'),env,
-    args:['--user-data-dir='+profile,'--disable-gpu','--no-sandbox',root,'--logit-test-build']});
+  const packaged=profile===target && process.argv.includes('--packaged');
+  if (packaged) assert.match(env.LOGIT_GUEST_OUTPUT,/^dist\/guest-package-[a-f0-9]+$/);
+  const app=await _electron.launch({
+    executablePath:packaged?path.join(root,env.LOGIT_GUEST_OUTPUT,'win-unpacked','logit.exe'):require('electron'),
+    env:packaged?{...env,LOGIT_ELECTRON_TEST_BUILD:'',LOGIT_FIXTURES:''}:env,
+    args:['--user-data-dir='+profile,'--disable-gpu',...(packaged?[]:['--no-sandbox',root,'--logit-test-build'])]});
   apps.add(app);
+  if (packaged) {
+    const isolated=await app.evaluate(({app},dir)=>{
+      app.setPath('appData',dir);
+      return app.isPackaged && app.getPath('appData')===dir;
+    },base);
+    assert.equal(isolated,true);
+  }
   assert.equal(await app.evaluate(({app})=>app.getPath('userData')),profile);
   const page=await app.firstWindow();
   page.setDefaultTimeout(15000);
@@ -92,7 +103,8 @@ async function accountTest() {
   const url=process.env.REACT_APP_SUPABASE_URL;
   const key=process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url!=='http://127.0.0.1:54321' || !key) throw Error('Local Supabase required');
-  const {page}=await launch(path.join(base,'account'));
+  const profile=path.join(base,'account');
+  const {page}=await launch(profile);
   const email='logit-import-'+Date.now()+'@example.test';
   page.on('pageerror',error=>console.error(error.message));
   try {
@@ -165,6 +177,9 @@ async function main() {
   console.log('Closed snapshot, live refusal, preferences and source hash passed');
   if (process.argv.includes('--account')) {
     await accountTest();
+    for (const app of apps) await app.close();
+    apps.clear();
+    require('./inspect-synthetic-profile')(path.join(base,'account'),['import sentinel','R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','do-not-import']);
     assert.equal(fingerprint(source),before);
     return;
   }

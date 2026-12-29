@@ -14,10 +14,12 @@ node -e "process.env.REACT_APP_SUPABASE_URL='';process.env.REACT_APP_SUPABASE_AN
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $configPath = "dist/verify-guest-$run.json"
 $config = (Get-Content package.json -Raw | ConvertFrom-Json).build
-$config.directories.output = $env:LOGIT_GUEST_OUTPUT
+$config.directories | Add-Member -NotePropertyName output -NotePropertyValue $env:LOGIT_GUEST_OUTPUT -Force
 $config.files = @(@{from=$env:BUILD_PATH;to='build'},'node_modules/**/*','package.json')
 [IO.File]::WriteAllText((Join-Path $PWD $configPath), ($config | ConvertTo-Json -Depth 12))
 node_modules\.bin\electron-builder.cmd --config $configPath --win nsis --publish never
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 node scripts/electron-packaged-guest-smoke.js
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+node scripts/electron-development-import.js --packaged
 exit $LASTEXITCODE

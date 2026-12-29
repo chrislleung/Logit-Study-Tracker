@@ -1,4 +1,5 @@
 import {startExchange} from './mediaExchange';
+import {useDiagnostics} from './Diagnostics';
 import AccountDeletion,{IndependentCopies} from './AccountDeletion';
 import PrivateDocuments from './PrivateDocuments';
 import DevelopmentImport from './DevelopmentImportPanel';
@@ -45,6 +46,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
   const [media,setMedia]=useState({files:[],tickets:[],progress:{}});
   const [exchange,setExchange]=useState(null);
   const account=session?.user?.id;
+  const diagnostics=useDiagnostics(database,account,status,media.receipt);
   useEffect(()=>{
     if (!account || !window.logitDesktop || account!==database.__logitWorkspaceAccountId) return;
     const worker=startExchange(database,account,setMedia);
@@ -249,6 +251,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
         {window.logitDesktop?.startGoogle && !session.user.identities?.some(i=>i.provider==='google') && <button disabled={google} onClick={() => googleStart(true)}>Link Google account</button>}
         {window.logitDesktop?.rememberCurrent && <>
           <h4>Privacy</h4>
+          {diagnostics}
           <label><input type="checkbox" checked={recent.includes(session.user.email)} onChange={e=>window.logitDesktop.rememberCurrent(e.target.checked).then(setRecent).catch(()=>setMessage('Could not update saved addresses.'))}/> Remember my email on this device</label>
           <p>Anyone using this profile can see remembered addresses. Each sign-in requires authentication.</p>
         </>}

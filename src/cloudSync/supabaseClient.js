@@ -11,6 +11,7 @@ export function getSupabaseConfig() {
 async function request(config, path, options = {}) {
   const response = await fetch(`${config.url}${path}`, {
     ...options,
+    cache:'no-store',
     headers: { apikey: config.anonKey, 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
   const body = await response.text();

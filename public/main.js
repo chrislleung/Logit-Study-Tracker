@@ -2,6 +2,9 @@ const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron')
 const path = require('path');
 const { spawn, exec } = require('child_process'); 
 const fs = require('fs');
+// The renderer handles private JSON and inline media. Never persist network
+// responses in Chromium's shared on-disk HTTP cache.
+app.commandLine.appendSwitch('disable-http-cache');
 const isDev = !app.isPackaged;
 // Test-only built-renderer mode. Both markers are required so normal launches
 // retain their existing development and packaged behavior.

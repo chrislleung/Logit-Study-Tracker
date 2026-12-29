@@ -67,7 +67,7 @@ export function startExchange(db,account,update) {
     if (stopped || db.__logitWorkspaceAccountId!==account || db.__logitWorkspaceLocked ||
       session?.user?.id!==account) throw Error('Workspace changed');
     const response=await fetch(config.url+'/rest/v1/rpc/logit_media',{
-      method:'POST',headers:{apikey:config.anonKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
+      method:'POST',cache:'no-store',headers:{apikey:config.anonKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
       body:JSON.stringify({action,args}),signal:AbortSignal.timeout(10000)
     });
     if (!response.ok || stopped) throw Error('Media operation unavailable');
