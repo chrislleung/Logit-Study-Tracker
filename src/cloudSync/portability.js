@@ -174,6 +174,12 @@ export async function mergeWorkspace(database, data, {preview=false, development
       parents[entity]=new Map();
       const identities=new Set();
       const ambiguous=new Set();
+      const candidates=new Set();
+      if (development) {
+        for (const local of await database[entity].toArray()) {
+          candidates.add(development.candidateKey(entity,local));
+        }
+      }
       for (const item of sources[entity]) {
         parents[entity].set(item.id,parents[entity].has(item.id) ? null : item.stableId);
         if (identities.has(item.stableId)) ambiguous.add(item.stableId);
@@ -189,6 +195,8 @@ export async function mergeWorkspace(database, data, {preview=false, development
         if (ambiguous.has(stable)) reason='Ambiguous identity';
         if (existing && !reason && !development) { result.skippedDuplicates++; continue; }
         if (development) reason=development.problem(entity,row) || reason;
+        if (development && !existing && !reason && /^dev-[a-f0-9]{64}-/.test(stable) &&
+            candidates.has(development.candidateKey(entity,row))) reason='Possible legacy duplicate';
         if (entity === 'sessions' && (!Number.isFinite(row.durationSeconds) || row.durationSeconds < 0 || !Number.isFinite(Date.parse(row.startTime)))) reason = 'Invalid study session';
         if (row.deletedAt) reason = 'Historical deletion';
         for (const {field,stableField,parent} of RELATIONS[entity] || []) {

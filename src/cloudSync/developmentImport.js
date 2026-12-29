@@ -31,6 +31,16 @@ function matches(current,row) {
   return normalize(current)===normalize(row);
 }
 
+// Equivalent legacy payloads from different source roots are evidence for
+// review only. Neither a content fingerprint nor a local numeric ID proves identity.
+export function candidateKey(entity,item) {
+  const copy=clean(item);
+  for (const key of ['id','stableId','updatedAt','deletedAt','_sync','semesterId','semesterStableId','subjectId','subjectStableId'])
+    delete copy[key];
+  if (entity==='sessions') return canonical([item.startTime,item.durationSeconds,item.subject]);
+  return canonical(copy);
+}
+
 function problem(entity,row) {
   if (!validId(row.id)) return 'Invalid source identifier';
   if (entity==='subjects' && row.semesterId==null && !row.semesterStableId) return 'Missing semester';
@@ -61,7 +71,7 @@ export async function previewDevelopment(database,source) {
   const seconds=entities.sessions.reduce((n,r)=>n+(!r.deletedAt && Number.isFinite(r.durationSeconds) && r.durationSeconds>0 ? r.durationSeconds : 0),0);
   const data={format:'logit-workspace',version:1,entities};
   const settings=preferences(source.settings);
-  const outcome=await mergeWorkspace(database,data,{preview:true,development:{matches,problem}});
+  const outcome=await mergeWorkspace(database,data,{preview:true,development:{matches,problem,candidateKey}});
   return {data,settings,counts,seconds,outcome,ignored:Object.keys(source.settings || {}).length-Object.keys(settings).length};
 }
 
@@ -71,7 +81,7 @@ export async function importDevelopment(db,plan,applySettings) {
   const existing=await exportWorkspace(db);
   await window.logitDesktop.developmentSpace(new Blob([JSON.stringify([existing,plan])]).size);
   const development={
-    matches,problem,
+    matches,problem,candidateKey,
     async backup(database) {
       if (await database.workspaceMeta.get(pending)) throw Error('Restart to finish applying preferences first');
       const copy=await exportWorkspace(database);

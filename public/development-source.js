@@ -63,7 +63,8 @@ async function snapshot(root) {
   if (!recognized(root)) throw new Error('Select the closed Electron profile containing localhost:3000 IndexedDB');
   const stores = [path.join('IndexedDB',directory)];
   const local = path.join(root,'Local Storage','leveldb');
-  if (fs.existsSync(local) && fs.realpathSync(root).toLowerCase()!==fs.realpathSync(app.getPath('userData')).toLowerCase()) {
+  const shared=fs.realpathSync(root).toLowerCase()===fs.realpathSync(app.getPath('userData')).toLowerCase();
+  if (fs.existsSync(local) && !shared) {
     if (![local,path.dirname(local)].every(p=>fs.lstatSync(p).isDirectory())) throw new Error('Linked storage is unsupported');
     stores.push(path.join('Local Storage','leveldb'));
   }
@@ -85,7 +86,11 @@ async function snapshot(root) {
     try {
       ({stdout}=await promisify(execFile)(process.execPath,args,{windowsHide:true,timeout:45000,maxBuffer:48*1024*1024}));
       const data=JSON.parse(Buffer.from(stdout.split('LOGIT_RESULT:')[1].trim(),'base64').toString());
-      for (const db of data) db.namespace=createHash('sha256').update(fs.realpathSync(root).toLowerCase()+'/'+db.name).digest('hex');
+      const preferences=shared ? await readSharedSettings() : null;
+      for (const db of data) {
+        db.namespace=createHash('sha256').update(fs.realpathSync(root).toLowerCase()+'/'+db.name).digest('hex');
+        if (shared) db.settings=preferences;
+      }
       return data;
     } catch { throw new Error('No readable supported Logit guest database. Use a Logit JSON export.'); }
   } finally {
@@ -95,7 +100,28 @@ async function snapshot(root) {
 
 // Runs only against a disposable copy. No source code, preload, cookies,
 // service workers or network responses are loaded into this origin.
-async function readGuest() {
+function readSettings() {
+  const settings={};
+  for (const suffix of ['Color','Accent','Bg','Text','DailyGoal','GoalColor','LeftGif','RightGif','GifSize','GifSpacing']) {
+    const key='studyTracker'+suffix;
+    const value=localStorage.getItem(key);
+    if (value!==null) settings[key]=value;
+  }
+  return settings;
+}
+
+// A shared Electron userData root already has Local Storage open. Read only
+// the development origin's preference allowlist through that Chromium session.
+async function readSharedSettings() {
+  const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  try {
+    const html='<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'">';
+    await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html),{baseURLForDataURL:origin});
+    return await win.webContents.executeJavaScript('('+readSettings.toString()+')()');
+  } finally { win.destroy(); }
+}
+
+async function readGuest(settings) {
   const dbs=(await indexedDB.databases()).filter(d=>/^StudyTrackerDB(?:-logit-profile-v1-[\w-]+-guest)?$/.test(d.name));
   const request=req=>new Promise((resolve,reject)=>{
     req.onsuccess=()=>resolve(req.result);
@@ -113,28 +139,28 @@ async function readGuest() {
       return [key,await request(store.getAll())];
     })));
     db.close();
-    const settings={};
-    for (const suffix of ['Color','Accent','Bg','Text','DailyGoal','GoalColor','LeftGif','RightGif','GifSize','GifSpacing']) {
-      const key='studyTracker'+suffix;
-      const value=localStorage.getItem(key);
-      if (value!==null) settings[key]=value;
-    }
     result.push({name,version:version/10,entities,settings});
   }
   if (!result.length) throw Error();
-  return JSON.stringify(result,(_,v)=>{
+  return JSON.stringify(result,(key,v)=>{
+    if (['__proto__','constructor','prototype','_sync','_expired'].includes(key) ||
+        /^(?:password|token|accessToken|refreshToken|providerToken|providerRefreshToken|serviceRoleKey|apiKey|encryptionKey|workspaceKey|offlineWrap|filePath|localPath|secret|credentials|authorization)$/i.test(key.replace(/[-_]/g,'')))
+      return undefined;
     if (v && typeof v==='object' && !Array.isArray(v) && Object.getPrototypeOf(v)!==Object.prototype) throw Error();
     return v;
   });
 }
 
 async function runReader() {
+  const root=app.getPath('userData');
+  if (!process.argv.includes('--user-data-dir='+root) || path.basename(path.dirname(root))!=='development-snapshots' ||
+      !/^snapshot-[A-Za-z0-9]{6}$/.test(path.basename(root))) throw Error('Expected a disposable snapshot');
   const ses=session.defaultSession;
   ses.webRequest.onBeforeRequest((details,callback)=>callback({cancel:details.url!==origin}));
   ses.protocol.handle('http',()=>new Response('<!doctype html>',{headers:{'Content-Type':'text/html','Content-Security-Policy':"default-src 'none'"}}));
   const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
   await win.loadURL(origin);
-  const json=await win.webContents.executeJavaScript('('+readGuest.toString()+')()');
+  const json=await win.webContents.executeJavaScript('('+readGuest.toString()+')(('+readSettings.toString()+')())');
   if (Buffer.byteLength(json)>32*1024*1024) throw Error();
   process.stdout.write('LOGIT_RESULT:'+Buffer.from(json).toString('base64')+'\n',()=>app.exit());
 }

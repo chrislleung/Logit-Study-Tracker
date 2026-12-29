@@ -43,10 +43,10 @@ function fingerprint(dir) {
   }
   return hash.digest('hex');
 }
-async function seed({app,page},version) {
+async function seed({app,page},version,overlap=false) {
   await app.evaluate(({session})=>{session.defaultSession.protocol.handle('http',()=>new Response('<html></html>',{headers:{'Content-Type':'text/html'}}));});
   await page.goto('http://localhost:3000/');
-  await page.evaluate(async v=>{
+  await page.evaluate(async ({v,overlap})=>{
     localStorage.setItem('studyTrackerDailyGoal','7');
     localStorage.setItem('studyTrackerLeftGif','data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==');
     localStorage.setItem('access_token','do-not-import');
@@ -58,11 +58,17 @@ async function seed({app,page},version) {
       assessments:[{id:1,subjectId:1,name:'Test',notes:'import sentinel'}],
       gradeEntries:[{id:1,subjectId:1,category:'Test',score:5},{id:2,subjectId:99},{id:3,subjectId:1,deletedAt:'2025-01-01'}]
     };
+    if (overlap) {
+      rows.semesters.push({id:2,name:'Second term',archived:false});
+      rows.subjects.push({id:2,semesterId:2,name:'Mechanics II'});
+      rows.sessions.push({id:2,semesterId:2,subjectId:2,subject:'Mechanics II',durationSeconds:7200,
+        startTime:'2026-01-01T10:00:01Z',endTime:'2026-01-01T12:00:01Z'});
+    }
     req.onupgradeneeded=()=>{
       for (const [name,list] of Object.entries(rows)) {
         const table=req.result.createObjectStore(name,{keyPath:'id',autoIncrement:true});
         for (const row of list) {
-          if (v>=2 && name==='sessions') row.subjectId=1;
+          if (v>=2 && name==='sessions' && row.id===1) row.subjectId=1;
           if (v>=4) row.stableId=name+':'+row.id;
           table.add(row);
         }
@@ -70,7 +76,7 @@ async function seed({app,page},version) {
     };
     await new Promise((resolve,reject)=>{req.onsuccess=resolve;req.onerror=reject;});
     window.fixture=req.result;
-  },version);
+  },{v:version,overlap});
 }
 async function openPanel(page,label='Guest') {
   await page.getByRole('button',{name:label}).first().click();
@@ -159,6 +165,27 @@ async function main() {
   assert.ok([1,2,3,4,5].includes(version));
   const historical=await launch(source);
   await seed(historical,version);
+  if (process.argv.includes('--shared')) {
+    await historical.app.close();
+    apps.delete(historical.app);
+    const store=path.join(source,'IndexedDB','http_localhost_3000.indexeddb.leveldb');
+    const hash=fingerprint(store);
+    const shared=await launch(source);
+    const result=await shared.page.evaluate(async()=>{
+      await window.logitDesktop.developmentProfiles();
+      return window.logitDesktop.developmentSnapshot('study-tracker');
+    });
+    assert.equal(result[0].settings.studyTrackerDailyGoal,'7');
+    assert.equal(result[0].settings.access_token,undefined);
+    await openPanel(shared.page);
+    await preview(shared.page,5);
+    await commit(shared.page,5,true);
+    await shared.page.waitForFunction(()=>localStorage.studyTrackerDailyGoal==='7');
+    assert.equal((await guestRows(shared.page)).sessions[0].durationSeconds,7200);
+    assert.equal(fingerprint(store),hash);
+    console.log('PASS shared userData, preference allowlist, imported duration and unchanged development IndexedDB');
+    return;
+  }
   const {page}=await launch(target);
   page.on('pageerror',error=>console.error(error.message));
   const discover=()=>page.evaluate(()=>window.logitDesktop.developmentProfiles());
@@ -238,6 +265,31 @@ async function main() {
     assert.ok(reviewed.gradeEntries.every(r=>r.subjectId===subject.id));
     assert.equal(fingerprint(source),before);
     console.log('Review relinking and historical deletion archive passed');
+    if (process.argv.includes('--overlap')) {
+      const folder=path.join(base,'logit');
+      const partial=await launch(folder);
+      await seed(partial,2,true);
+      await partial.app.close();
+      apps.delete(partial.app);
+      const secondHash=fingerprint(folder);
+      await page.reload();
+      await openPanel(page);
+      await page.getByText('Preview logit',{exact:true}).click();
+      await page.getByText('Expected · 3 new · 0 duplicates · 7 for review').waitFor();
+      await page.getByText(/Possible legacy duplicate/).waitFor();
+      await commit(page,3);
+      await openPanel(page);
+      const combined=await guestRows(page);
+      assert.equal(combined.sessions.length,2);
+      assert.equal(combined.sessions.reduce((n,r)=>n+r.durationSeconds,0),14400);
+      assert.equal(combined.sessions.find(s=>s.subject==='Mechanics II').subjectId,combined.subjects.find(s=>s.name==='Mechanics II').id);
+      await page.getByText('Preview logit',{exact:true}).click();
+      await page.getByText('Expected · 0 new · 3 duplicates · 7 for review').waitFor();
+      await commit(page,0);
+      assert.equal(fingerprint(folder),secondHash);
+      assert.equal(fingerprint(source),before);
+      console.log('PASS partial overlap, migrated numeric IDs, similar timestamps, preserved review rows and repeat');
+    }
     console.log('UI cancellation, preview, relationships, GIF, rollback and repeat import passed');
   } catch (error) {
     console.error((await page.locator('body').innerText()).slice(0,1100));
