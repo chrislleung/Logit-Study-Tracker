@@ -1,3 +1,4 @@
+import {iceServers} from './TurnSettings';
 import {getSupabaseConfig,loadSession} from './supabaseClient';
 import {storePrivateAsset} from './workspaceSecurity';
 import {readVersion,storeDocument,validateDocument} from './attachments';
@@ -33,13 +34,6 @@ async function localSdp(pc,description) {
   await pc.setLocalDescription(description);
   for (let i=0;i<50 && pc.iceGatheringState!=='complete';i++) await pause(100);
   return pc.localDescription.sdp;
-}
-
-function iceServers() {
-  const servers=[];
-  const stun=process.env.REACT_APP_LOGIT_STUN;
-  if (stun && /^stuns?:/.test(stun)) servers.push({urls:stun});
-  return servers;
 }
 
 export function startExchange(db,account,update) {
@@ -112,7 +106,9 @@ export function startExchange(db,account,update) {
   async function connect(ticket,source) {
     const {id,bytes:size}=ticket;
     check(ticket);
-    const pc=new RTCPeerConnection({iceServers:iceServers()});
+    const servers=await iceServers(db);
+    if (stopped || db.__logitWorkspaceLocked || db.__logitWorkspaceAccountId!==account) return;
+    const pc=new RTCPeerConnection({iceServers:servers});
     const peer={pc};
     peers.set(id,peer);
     const active=()=>!stopped && peers.get(id)===peer;

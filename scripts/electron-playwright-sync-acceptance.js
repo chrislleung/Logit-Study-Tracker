@@ -360,6 +360,18 @@ async function recoveryEdges(a,b,email) {
   assert.ok(task(after).deletedAt);
   assert.equal(after.assessments.length,1);
   if (process.argv.includes('--backups')) {
+    await verifyBackup(b);
+    const restored=await readWorkspace(b.window);
+    assert.ok(task(restored).deletedAt);
+    assert.equal(restored.sessions.length,after.sessions.length);
+    assert.equal(restored.totalSeconds,after.totalSeconds);
+    console.log('PASS encrypted manual, pre-import and guest backup merge preserves deletions and totals');
+  }
+  console.log('PASS edit/delete, intervening edit, stale decision, historical tombstone and orphan retention');
+}
+
+async function verifyBackup(b) {
+    const assert=require('node:assert/strict');
     const click=name=>b.window.getByRole('button',{name,exact:true}).click();
     const file={name:'private-sentinel.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 synthetic test fixture')};
     await b.window.getByLabel('Save local PDF').setInputFiles(file);
@@ -368,7 +380,7 @@ async function recoveryEdges(a,b,email) {
     await b.window.getByText('This file is already saved.').waitFor();
     await click('Back');
     await click('Account settings');
-    await b.window.getByText(/private-sentinel.pdf/).waitFor();
+    await b.window.getByText('private-sentinel.pdf (31').waitFor();
     const raw=await b.window.evaluate(async ()=>{
       const id=localStorage.getItem('logit-profile-v1-guest-guest:activeAccountId');
       const db=await new Promise((resolve,reject)=>{
@@ -387,18 +399,57 @@ async function recoveryEdges(a,b,email) {
     console.log('PASS local PDF verification, encrypted persistence and duplicate prevention');
     await click('Save manual backup');
     await b.window.getByText('Backup saved and verified.').waitFor();
-    for(const slot of ['Manual backup','Before last import','Original guest records']) {
+    if (process.argv.includes('--document-restore')) {
+      // Corrupt only the synthetic document. The previous verified slot must
+      // survive a failed replacement even when the vault cannot decrypt a file.
+      const original=await b.window.evaluate(async()=>{
+        const read=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+        const db=await read(indexedDB.open('StudyTrackerDB-logit-profile-v1-guest-'+localStorage.getItem('logit-profile-v1-guest-guest:activeAccountId')));
+        const store=db.transaction('workspaceVault','readwrite').objectStore('workspaceVault');
+        const rows=await read(store.getAll());
+        const doc=rows.find(row=>row.id.startsWith('asset:document:'));
+        await read(store.put({...doc,ciphertext:'AAAA'}));
+        db.close();
+        return rows.find(row=>row.id==='manual-backup').ciphertext;
+      });
+      await click('Save manual backup');
+      await b.window.getByText('Backup failed. Previous copy retained.').waitFor();
+      const retained=await b.window.evaluate(async()=>{
+        const read=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+        const db=await read(indexedDB.open('StudyTrackerDB-logit-profile-v1-guest-'+localStorage.getItem('logit-profile-v1-guest-guest:activeAccountId')));
+        const slot=await read(db.transaction('workspaceVault').objectStore('workspaceVault').get('manual-backup'));
+        db.close();
+        return slot.ciphertext;
+      });
+      assert.ok(original && original===retained);
+      console.log('PASS unreadable document aborted replacement and previous ciphertext is unchanged');
+    }
+    b.window.once('dialog',dialog=>dialog.accept());
+    await click('Remove local PDF');
+    await b.window.getByText('Local copy removed.').waitFor();
+    for(const slot of process.argv.includes('--document-restore')?['Manual backup']:['Manual backup','Before last import','Original guest records']) {
       await click('Preview '+slot);
       await click('Merge backup');
       await b.window.getByText(/Restored 0 records/).waitFor();
+      if (slot==='Manual backup') {
+        await b.window.getByText(/Recovered 1 media/).waitFor();
+        await b.window.getByText('private-sentinel.pdf (31').waitFor();
+        const bytes=await b.window.evaluate(async()=>{
+          let blob;
+          const create=URL.createObjectURL;
+          const click=HTMLAnchorElement.prototype.click;
+          try {
+            URL.createObjectURL=value=>{blob=value;return 'blob:test';};
+            HTMLAnchorElement.prototype.click=()=>{};
+            Array.from(document.querySelectorAll('button')).find(el=>el.textContent==='Export plaintext PDF').click();
+            for(let i=0;i<100 && !blob;i++) await new Promise(resolve=>setTimeout(resolve,50));
+            return await blob.text();
+          } finally { URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click; }
+        });
+        assert.equal(bytes,file.buffer.toString());
+        console.log('PASS removed PDF recovered byte-for-byte from manual backup');
+      }
     }
-    const restored=await readWorkspace(b.window);
-    assert.ok(task(restored).deletedAt);
-    assert.equal(restored.sessions.length,after.sessions.length);
-    assert.equal(restored.totalSeconds,after.totalSeconds);
-    console.log('PASS encrypted manual, pre-import and guest backup merge preserves deletions and totals');
-  }
-  console.log('PASS edit/delete, intervening edit, stale decision, historical tombstone and orphan retention');
 }
 
 async function main() {
@@ -430,7 +481,7 @@ async function main() {
         b=await launch(profileB);
         return b.window;
       });
-      const markers=['exchange-check.pdf','%PDF-1.5 synthetic offline sentinel','private academic attachment','course-material.txt',
+      const markers=['synthetic-relay-user','synthetic-relay-password','exchange-check.pdf','%PDF-1.5 synthetic offline sentinel','private academic attachment','course-material.txt',
         Buffer.from('%PDF-1.5 synthetic offline sentine').toString('base64').slice(0,40),
         'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='];
       await Promise.all([a.app.close(),b.app.close()]);
@@ -440,6 +491,50 @@ async function main() {
     }
     const workspaces = await waitForConvergence(a, b, 120 * 3600);
     console.log('Migration converged');
+    if (process.argv.includes('--document-restore')) {
+      await b.window.getByRole('button',{name:new RegExp(email)}).click();
+      await b.window.getByRole('button',{name:'Account settings',exact:true}).click();
+      await verifyBackup(b);
+      await b.app.close();
+      b=null;
+      require('./inspect-synthetic-profile')(profileB,['private-sentinel.pdf','%PDF-1.4 synthetic test fixture']);
+      return;
+    }
+    if (process.argv.includes('--diagnostics')) {
+      const assert=require('node:assert/strict');
+      const {execFileSync}=require('node:child_process');
+      const page=a.window;
+      const uid=await page.evaluate(()=>localStorage.getItem('logit-profile-v1-guest-guest:activeAccountId'));
+      assert.match(uid,/^[0-9a-f-]{36}$/);
+      const events=()=>execFileSync('docker',['exec','supabase_db_logit-cloud-sync','psql','-U','postgres','-d','postgres','-At','-v','ON_ERROR_STOP=1','-c',
+        "select event from logit_private.diagnostics where owner='"+uid+"'"],{encoding:'utf8'}).trim();
+      const open=async window=>{
+        await window.getByRole('button',{name:new RegExp('Account: '+email)}).click();
+        await window.getByRole('button',{name:'Account settings',exact:true}).click();
+        const toggle=window.getByLabel('Share optional diagnostics on this device');
+        await window.locator('label:has-text("Share optional diagnostics") input:enabled').waitFor();
+        return toggle;
+      };
+      const toggle=await open(page);
+      assert.equal(await toggle.isChecked(),false);
+      assert.equal(events(),'');
+      const sent=page.waitForResponse(r=>r.url().endsWith('/rpc/logit_diagnostic') && r.request().method()==='POST');
+      const [response]=await Promise.all([sent,toggle.click()]);
+      assert.equal(response.ok(),true);
+      assert.deepEqual(response.request().postDataJSON(),{event_name:'app_open'});
+      assert.equal(events(),'app_open');
+      assert.equal(await (await open(b.window)).isChecked(),false);
+      await toggle.click();
+      await page.getByText('Diagnostics disabled.').waitFor();
+      await page.getByText('Erase optional diagnostics').click();
+      await page.getByText('Optional events erased for this account.').waitFor();
+      await page.reload();
+      assert.equal(await (await open(page)).isChecked(),false);
+      await waitForConvergence(a,b,120*3600);
+      assert.equal(events(),'');
+      console.log('PASS diagnostic default, exact payload, second device isolation, opt-out, erase and reload');
+      return;
+    }
     if (process.argv.includes('--switch')) {
       const assert=require('node:assert/strict');
       const page=a.window;
@@ -557,7 +652,15 @@ async function main() {
       console.log('PASS start A, pause B, paused restart B, resume A, concurrent stops, single finalized session and both restarts',seconds);
       return;
     }
-    if (process.argv.includes('--recovery-edges')) return await recoveryEdges(a,b,email);
+    if (process.argv.includes('--recovery-edges')) {
+      await recoveryEdges(a,b,email);
+      if (process.argv.includes('--backups')) {
+        await b.app.close();
+        b=null;
+        require('./inspect-synthetic-profile')(profileB,['private-sentinel.pdf','%PDF-1.4 synthetic test fixture',Buffer.from('%PDF-1.4 synthetic test fixture').toString('base64').slice(0,32)]);
+      }
+      return;
+    }
     if (process.argv.includes('--devices-only')) {
       await verifyOfflineAndDevices(a,b,email,password,120);
       return;

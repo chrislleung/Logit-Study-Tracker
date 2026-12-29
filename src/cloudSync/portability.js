@@ -1,5 +1,6 @@
 import Dexie from 'dexie';
-import { backupGuest, protectedWrite, readWorkspaceBackup } from './workspaceSecurity';
+import { backupGuest, protectedWrite, readWorkspaceBackup, readPrivateAsset, storePrivateAsset } from './workspaceSecurity';
+import { verifyDocument } from './attachments';
 import { getActiveWorkspace } from './context';
 import { createOutboxOperation } from './outbox';
 import { RELATIONS, withStableRelationships } from './syncRelations';
@@ -138,9 +139,50 @@ export function parseWorkspace(text, format = 'json') {
   return {format:'logit-workspace',version:1,entities};
 }
 
+// Only trusted local backup slots can supply media. Ordinary imports never
+// receive a path into the private vault.
+const restorable=id=>/^(?:portrait$|document:.+|edition:.+|preferred:.+)$/.test(id);
+export async function restoreBackup(database,preview) {
+  return protectedWrite(database,[],async()=>{
+    const fresh=await inspectBackup(database,preview.slot);
+    if (fresh.created!==preview.created || fresh.account!==preview.account) throw Error('Backup changed. Preview again.');
+    const result=await mergeWorkspace(database,fresh.data);
+    result.media=0;
+    for (const [id,value] of Object.entries(fresh.data.assets || {})) {
+      if (!restorable(id)) throw Error('Unsupported backup item');
+      if (await database.workspaceVault.get('asset:'+id)) continue;
+      await storePrivateAsset(database,id,value);
+      if (id.startsWith('document:')) await Dexie.waitFor(verifyDocument(id.slice(9),value));
+      result.media++;
+    }
+    if (fresh.data.gifs) {
+      const settings=await readPrivateAsset(database,'preferences') || {};
+      for (const key of ['studyTrackerLeftGif','studyTrackerRightGif']) {
+        if (settings[key]!=null || !fresh.data.gifs[key]) continue;
+        settings[key]=fresh.data.gifs[key];
+        result.media++;
+      }
+      if (result.media) await storePrivateAsset(database,'preferences',settings);
+    }
+    return result;
+  });
+}
+
 export function saveManualBackup(database) {
   return protectedWrite(database,[],async ()=>{
-    await backupGuest(database,await exportWorkspace(database),'manual-backup');
+    const copy=await exportWorkspace(database);
+    copy.assets={};
+    for (const key of await database.workspaceVault.toCollection().primaryKeys()) {
+      if (!key.startsWith('asset:') || !restorable(key.slice(6))) continue;
+      const value=await readPrivateAsset(database,key.slice(6));
+      if (key.startsWith('asset:document:')) await Dexie.waitFor(verifyDocument(key.slice(15),value));
+      copy.assets[key.slice(6)]=value;
+    }
+    const preferences=await readPrivateAsset(database,'preferences');
+    copy.gifs={};
+    for (const key of ['studyTrackerLeftGif','studyTrackerRightGif'])
+      if (preferences?.[key]) copy.gifs[key]=preferences[key];
+    await backupGuest(database,copy,'manual-backup');
   });
 }
 
@@ -149,7 +191,8 @@ export async function inspectBackup(database,id) {
   if (data.version!==1 || !['logit-workspace','logit-pre-migration-backup'].includes(data.format))
     throw new Error('Unsupported backup');
   const records=PORTABLE_ENTITIES.reduce((count,name)=>count+data.entities[name].length,0);
-  return {data:{...data,format:'logit-workspace'},records,created:data.exportedAt || data.createdAt};
+  const media=Object.keys(data.assets || {}).length+Object.keys(data.gifs || {}).length;
+  return {slot:id,account:database.__logitWorkspaceAccountId,media,data:{...data,format:'logit-workspace'},records,created:data.exportedAt || data.createdAt};
 }
 
 export async function mergeWorkspace(database, data, {preview=false, development=null}={}) {

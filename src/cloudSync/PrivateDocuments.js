@@ -1,3 +1,4 @@
+import TurnSettings from './TurnSettings';
 import {slotFor} from './customizationMedia';
 import React, {useEffect,useState} from 'react';
 import {deletePrivateDocument,readPrivateAsset,storePrivateAsset} from './workspaceSecurity';
@@ -76,6 +77,7 @@ export default function PrivateDocuments({database,media,exchange}) {
   }
   return <section>
     <h4>Private documents</h4>
+    {exchange && <TurnSettings db={database}/>}
     <p>Files are encrypted locally. Sharing sends the name, class link, size and hash to your account. A failed direct transfer can use private Storage for up to one hour. Only open files you trust.</p>
     <label>Attach to class
       <select value={subject} disabled={!!version} onChange={e=>setSubject(e.target.value)}>

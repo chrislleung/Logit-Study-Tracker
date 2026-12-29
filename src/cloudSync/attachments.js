@@ -34,7 +34,10 @@ export function validateDocument(name,size,bytes) {
 }
 
 export async function readDocument(db,id) {
-  const record=await readPrivateAsset(db,'document:'+id);
+  return verifyDocument(id,await readPrivateAsset(db,'document:'+id));
+}
+
+export async function verifyDocument(id,record) {
   if (!record) throw Error('Document unavailable on this device.');
   const bytes=Uint8Array.from(atob(record.body),ch=>ch.charCodeAt(0));
   validateDocument(record.name,record.size,bytes);

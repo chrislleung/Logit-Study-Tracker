@@ -17,15 +17,18 @@ async function send(database,event) {
 }
 
 export function useDiagnostics(db,account,status,receipt) {
-  const [enabled,setEnabled]=useState(false);
+  const [consent,setConsent]=useState(null);
+  const enabled=!!account && consent?.account===account && consent.db===db && consent.selected;
   const [message,setMessage]=useState('');
   const [sent]=useState(()=>new Set());
   useEffect(()=>{
     let active=true;
+    setConsent(null);
+    setMessage('');
     if (account && db.__logitWorkspaceAccountId===account)
       readPrivateAsset(db,'diagnostics').then(value=>{
-        if (active) setEnabled(value===true);
-      }).catch(()=>{if(active) setEnabled(false);});
+        if (active) setConsent({account,db,selected:value===true});
+      }).catch(()=>{if(active) setConsent(null);});
     return ()=>{active=false;};
   },[account,db]);
   useEffect(()=>{
@@ -41,11 +44,11 @@ export function useDiagnostics(db,account,status,receipt) {
     if (receipt) report(receipt.startsWith('Verified Storage')?'storage_receipt':'direct_receipt');
   },[sent,enabled,account,db,status,receipt]);
   return <div>
-    <label><input type="checkbox" checked={enabled} onChange={async e=>{
+    <label><input type="checkbox" disabled={!consent || consent.account!==account || consent.db!==db} checked={!!enabled} onChange={async e=>{
       const selected=e.target.checked;
       try {
         await storePrivateAsset(db,'diagnostics',selected);
-        setEnabled(selected);setMessage(selected?'Diagnostics enabled.':'Diagnostics disabled.');
+        setConsent({account,db,selected});setMessage(selected?'Diagnostics enabled.':'Diagnostics disabled.');
       } catch {setMessage('Could not save this preference.');}
     }}/> Share optional diagnostics on this device</label>
     <p>Off by default. When enabled, Logit records whether you opened the app, retried sync, or received files directly or through Storage each day. These events are linked to your account for up to 30 days. They are pseudonymous, not anonymous. No study content, filenames or paths are included. Essential security and quota records remain separate.</p>

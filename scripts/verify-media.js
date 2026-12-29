@@ -13,6 +13,29 @@ module.exports=async function verify(a,b,email,restart) {
   }
   try {
     await Promise.all([settings(source),settings(recipient)]);
+    const turn=process.argv.includes('--turn');
+    if (turn) {
+      await source.getByText('Optional TURN relay').click();
+      await source.getByLabel('TURN address').fill('turns:127.0.0.1:53491?transport=tcp');
+      await source.getByLabel('Relay username').fill('synthetic-relay-user');
+      await source.getByLabel('Relay password').fill('synthetic-relay-password');
+      await click(source,'Save relay');
+      await source.getByText('Relay saved for new connections.').waitFor();
+      await source.reload();
+      await settings(source);
+      await source.getByText('Optional TURN relay').click();
+      await source.getByText('turns:127.0.0.1:53491?transport=tcp',{exact:true}).waitFor();
+      await source.evaluate(()=>{
+        const Native=window.RTCPeerConnection;
+        window.RTCPeerConnection=class extends Native {
+          constructor(config) {
+            super(config);
+            window.hasRelay=config.iceServers.some(item=>item.username==='synthetic-relay-user' &&
+              item.credential==='synthetic-relay-password' && item.urls==='turns:127.0.0.1:53491?transport=tcp');
+          }
+        };
+      });
+    }
     const storage=process.argv.includes('--storage');
     if (storage) {
       // Real Chromium ICE, restricted to relay candidates without TURN.
@@ -152,6 +175,12 @@ module.exports=async function verify(a,b,email,restart) {
       console.log('PASS stopped partial channel, disconnected source and restarted before Storage receipt');
     }
     await recipient.getByText('Verified '+method+' receipt · '+name).waitFor({timeout:80000});
+    if (turn) {
+      assert.equal(await source.evaluate(()=>window.hasRelay),true);
+      await click(source,'Remove relay');
+      await source.getByText('Relay removed for new connections.').waitFor();
+      console.log('PASS encrypted relay configuration, reload, ICE constructor and removal');
+    }
     await recipient.reload();
     await settings(recipient);
     await recipient.context().setOffline(true);

@@ -1,6 +1,12 @@
 # Migration and rollback guide
 
 
+### Recovering a local document from an account backup
+
+While signed in, open **Account settings** and choose **Save manual backup**. Wait for verification before removing any local file. The encrypted slot belongs to this device and workspace. A later manual backup replaces it. It includes study records, document bodies and class links, preferred versions, portrait, retained image editions and current GIFs. Relay credentials, diagnostic choices and authentication are excluded.
+
+Choose **Preview Manual backup**, inspect the record and media counts, then **Merge backup**. Existing entries and academic deletion markers stay in place. Missing documents are checked against their original hash and restored locally. Restart to refresh customization. Automatic pre-merge and original guest record slots do not provide media recovery. Removing the account's local workspace also removes its backup slot. Keep an independent copy before removing a device or account.
+
 ### Older loopback browser builds with no Export button
 
 1. Use a separate, already isolated copy of the historical guest browser profile. Close the development server and all other tabs. Do not run this on a normal browser profile. Use only a trusted copy without extensions or an active service worker.
