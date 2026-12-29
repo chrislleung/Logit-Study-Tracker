@@ -114,8 +114,7 @@ function recentAccounts() {
   return JSON.parse(safeStorage.decryptString(fs.readFileSync(recentPath())));
 }
 privateHandler('recent-accounts', recentAccounts);
-privateHandler('remember-current', remember => {
-  const email = readSecureSession()?.user?.email;
+function rememberAddress(email,remember) {
   if (!email) throw new Error('Sign in first');
   const addresses = recentAccounts().filter(item=>item!==email);
   if (remember===true) addresses.unshift(email);
@@ -123,23 +122,16 @@ privateHandler('remember-current', remember => {
   fs.writeFileSync(tmp,safeStorage.encryptString(JSON.stringify(addresses.slice(0,8))),{mode:0o600});
   fs.renameSync(tmp,recentPath());
   return addresses.slice(0,8);
-});
+}
+privateHandler('remember-current',remember=>rememberAddress(readSecureSession()?.user?.email,remember));
 privateHandler('forget-accounts', () => fs.rmSync(recentPath(),{force:true}));
 privateHandler('auth-session-clear', clearSecureSession);
 privateHandler('workspace-key-load', loadWorkspaceKey);
 privateHandler('workspace-key-save', saveWorkspaceKey);
-privateHandler('workspace-key-forget', async accountId => {
-  const config=authConfig();
-  const session=readSecureSession();
-  if (!config || !accountId || session?.user?.id!==accountId) throw Error('Account mismatch');
-  const response=await fetch(config.url+'/rest/v1/rpc/logit_deletion_status',{
-    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),body:'{}',
-    headers:{apikey:config.anonKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'}
-  });
-  if (!response.ok || !Date.parse(await response.json()) || readSecureSession()?.user?.id!==accountId)
-    throw Error('Pending deletion required');
-  fs.rmSync(workspaceKeyPath(accountId),{force:true});
-});
+// A confirmed cleanup survives session expiry and removal of the local DB.
+// An ambiguous request must be checked with Auth before any local deletion.
+require('./account-removal')({app,fs,path,safeStorage,privateHandler,authConfig,readSecureSession,
+  workspaceKeyPath,rememberAddress,clearSecureSession,origin:()=>new URL(mainWindow.webContents.getURL()).origin});
 
 // --- Function to start Python in the background ---
 function startPythonScript() {

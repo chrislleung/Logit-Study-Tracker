@@ -293,7 +293,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
         <h4>Import study records</h4>
         <p>New records sync to this account. Existing and deleted records are preserved.</p>
         <label>Import JSON or CSV <input type="file" accept="application/json,.json,.csv" onChange={importExport}/></label>
-        {window.logitDesktop?.forgetWorkspaceKey && <AccountDeletion database={database} session={session}/>}
+        {window.logitDesktop?.accountRemoval && <AccountDeletion database={database} session={session}/>}
       </AccountSettings> : session ? <>
         <div style={{ marginBottom: '12px' }}>Signed in as <strong>{session.user?.email || 'account'}</strong></div>
         <button style={{width:'100%',padding:8,marginBottom:8}} onClick={() => setSettings(true)}>Account settings</button>

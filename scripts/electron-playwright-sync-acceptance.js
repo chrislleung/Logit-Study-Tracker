@@ -471,7 +471,38 @@ async function main() {
     console.log('Profiles isolated and seeded');
     await signUp(a.window, email, password);
     if (process.argv.includes('--lifecycle')) {
-      await require('./verify-account-deletion')(a.window,email,password);
+      const lost=process.argv.includes('--lost-response');
+      const disrupt=async mode=>a.app.evaluate((_,mode)=>{
+        const original=global.fetch;
+        global.fetch=async(url,options)=>{
+          if (!String(url).endsWith('/rpc/logit_request_account_deletion')) return original(url,options);
+          global.fetch=original;
+          if (mode==='keep') {
+            const response=await original(url,options);
+            if (!response.ok) throw Error('Fixture request failed');
+            await response.text();
+          }
+          throw Error('Synthetic connection failure');
+        };
+      },mode);
+      await require('./verify-account-deletion')(a.window,email,password,process.argv.includes('--crash') || lost?async(removed=true)=>{
+        const journal=path.join(profileA,'logit-removal.bin');
+        const assert=require('node:assert/strict');
+        assert.ok(fs.existsSync(journal) && !fs.readFileSync(journal).includes(email));
+        await a.app.close();
+        a=await launch(profileA);
+        if (!removed) {
+          await a.window.getByRole('button',{name:new RegExp(email)}).waitFor();
+          assert.equal(fs.existsSync(journal),false);
+          assert.ok(fs.existsSync(path.join(profileA,'logit-auth-session.bin')));
+          return a.window;
+        }
+        await a.window.getByRole('button',{name:'Guest',exact:true}).waitFor();
+        assert.equal(fs.existsSync(journal),false);
+        assert.equal(fs.existsSync(path.join(profileA,'logit-auth-session.bin')),false);
+        assert.deepEqual(fs.readdirSync(path.join(profileA,'logit-workspace-keys')),[]);
+        return a.window;
+      }:null,lost?disrupt:null);
       return;
     }
     await signIn(b.window, email, password);

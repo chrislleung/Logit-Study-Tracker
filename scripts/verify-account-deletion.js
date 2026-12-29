@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-module.exports=async function verify(page,email,password) {
+module.exports=async function verify(page,email,password,restart,disrupt) {
   const account=()=>page.getByRole('button',{name:new RegExp(email)});
   const click=name=>page.getByRole('button',{name,exact:true}).click();
   const pin='independent vault '+Date.now();
@@ -10,7 +10,8 @@ module.exports=async function verify(page,email,password) {
   });
   const uid=await page.evaluate(async()=>(await window.logitDesktop.loadAuthSession()).user.id);
   const dialogs=[];
-  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.accept();});
+  const handle=async dialog=>{dialogs.push(dialog.message());await dialog.accept();};
+  page.on('dialog',handle);
   for (const mode of ['keep','remove']) {
     await account().click();
     await click('Account settings');
@@ -21,12 +22,48 @@ module.exports=async function verify(page,email,password) {
       await page.getByLabel('Repeat archive passphrase').fill(pin);
     }
     await page.getByLabel('Confirm account email').fill(email);
+    if (disrupt) await disrupt(mode);
+    else if (restart) await page.evaluate(mode=>{
+      const original=indexedDB.deleteDatabase.bind(indexedDB);
+      indexedDB.deleteDatabase=name=>{
+        if (mode==='keep') {
+          window.cleanupInterrupted=true;
+          return new EventTarget();
+        }
+        const req=original(name);
+        req.addEventListener('success',event=>{
+          event.stopImmediatePropagation();
+          window.cleanupInterrupted=true;
+        });
+        return req;
+      };
+    },mode);
     await click('Schedule account deletion');
+    if (disrupt) {
+      await page.getByText(/Restart to check account status/).waitFor();
+      assert.ok(await page.evaluate(async id=>(await indexedDB.databases()).some(d=>d.name.endsWith(id)),uid));
+      page=await restart(mode==='keep');
+      page.on('dialog',handle);
+      if (mode==='remove') {
+        await page.waitForFunction(async()=>{
+          const data=await window.__logitRecovery.read(['sessions']);
+          return data && data.sessions.reduce((n,r)=>n+r.durationSeconds,0)===360000;
+        });
+        console.log('PASS unsubmitted request preserved workspace and session');
+        return;
+      }
+      console.log('PASS confirmed lost response with server before removing workspace');
+    } else if (restart) {
+      await page.waitForFunction(()=>window.cleanupInterrupted);
+      page=await restart();
+      page.on('dialog',handle);
+      console.log('PASS resumed cleanup '+(mode==='keep'?'before':'after')+' IndexedDB removal');
+    }
     await guest().waitFor().catch(async error=>{
       console.error(await page.locator('details').filter({hasText:'Schedule account deletion'}).innerText());
       throw error;
     });
-    assert.ok(dialogs.at(-1).startsWith('Deletion scheduled.'),dialogs.at(-1));
+    if (!restart) assert.ok(dialogs.at(-1).startsWith('Deletion scheduled.'),dialogs.at(-1));
     assert.equal(await page.evaluate(async id=>(await indexedDB.databases()).some(d=>d.name.endsWith(id)),uid),false);
     await guest().click();
     await page.getByText(/Independent copy ·/).waitFor();

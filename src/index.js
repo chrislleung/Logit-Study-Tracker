@@ -4,6 +4,7 @@ import { setActiveWorkspace } from './cloudSync/context';
 import { createWorkspaceDescriptor } from './cloudSync/workspace';
 import { getRuntimeProfile } from './cloudSync/profile';
 import { db } from './db';
+import { finishRemoval } from './cloudSync/AccountDeletion';
 import { resumeGuestPreferences } from './cloudSync/developmentImport';
 import { loadSession } from './cloudSync/supabaseClient';
 import { getProfileStorage, setProfileStorage, workspaceName } from './cloudSync/profile';
@@ -126,6 +127,30 @@ function OfflineGate({ account }) {
 }
 
 async function mount() {
+  if (window.logitDesktop?.accountRemoval) {
+    try {
+      const job=await window.logitDesktop.accountRemoval('resume');
+      if (job) {
+        await finishRemoval(db,job);
+        window.alert('Local removal completed. Recovery deadline '+new Date(job.deadline).toLocaleString());
+        window.location.reload();
+        return;
+      }
+    } catch {
+      root.render(<main><p>Account removal needs attention. Reconnect and open the original Logit profile to finish cleanup.</p>
+        <button onClick={()=>window.location.reload()}>Retry removal check</button>
+        <button onClick={async()=>{
+          if (!window.confirm('Only unconfirmed requests can be set aside. This keeps local data and does not cancel server deletion. Sign in again to check the deadline.')) return;
+          try {
+            await window.logitDesktop.accountRemoval('defer');
+            setProfileStorage('activeAccountId','');
+            setProfileStorage('offlineUnlocked','');
+            window.location.reload();
+          } catch {window.alert('Unable to defer. Retry cleanup from the original profile.');}
+        }}>Keep local data if unconfirmed and return to Guest</button></main>);
+      return;
+    }
+  }
   const account = getProfileStorage('activeAccountId');
   if (account) {
     const session = await loadSession();

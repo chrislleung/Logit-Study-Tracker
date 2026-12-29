@@ -1,10 +1,14 @@
 # Cloud-sync progress
 
-Updated: 2026-12-28. Branch: `cloud-sync`.
+Updated 2026-12-29 on `cloud-sync`.
+
+## Current state
+
+The chronological entries below supersede the initial baseline. Local testing covers Windows guest and authenticated development imports, Edge fallback exports, encrypted media backup recovery, two-device WebRTC and temporary Storage, account recovery, interrupted removal, diagnostics, service controls and unsigned packaging. The current suite has 87 Jest tests. The staging schema runs through migration 018. Hosted verification, Google and SMTP delivery, live TURN routing, physical camera tests, signed upgrades and authorized historical data rehearsal are still open. See the final entry for the next engineering step.
 
 Status vocabulary is intentionally strict: a utility or migration is not marked complete until it is integrated and verified at the relevant boundary.
 
-## Milestones
+## Initial milestones
 
 | Area | Status | Evidence / remaining work |
 |---|---|---|
@@ -28,7 +32,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 | Comprehensive E2E/fault/security tests | In progress | Secure-session, Playwright launch/isolation, authenticated two-instance UI migration, bidirectional UI edit/delete, scoped offline replay, backend tombstones, encrypted-vault startup regression, crypto tamper/context tests, and durable conflict/tombstone unit tests are green; isolated Edge upgrades and PDF storage verified. Broader fault coverage pending |
 | Hosted staging/production setup | Awaiting hosted verification | No hosted project or credentials authorized/used |
 
-## Current verification
+## Initial verification
 
 * Current automated tests: 40 passed across 3 suites with `npm.cmd test -- --watchAll=false --runInBand`, including AES-GCM tamper/context-binding, offline-key account/PIN rejection, durable conflict resolution, and local tombstone restoration tests. Electron workspace-security acceptance, secure-session, and two-instance profile-isolation smokes also passed.
 * Production React build: passed.
@@ -36,7 +40,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 * Synthetic local backend smoke: authenticated RPC accepted, owner read returned one row, second-account read returned zero rows, direct REST insert was denied.
 * Authenticated Electron acceptance: two isolated instances created/sign-in to one synthetic account through the UI, migrated 100h + 20h guest data, created and edited logs in both directions, deleted logs, replayed add/edit/delete mutations while one instance was offline across restart, then converged to 115h/7 active sessions with 9 stored rows (2 tombstones) per device, matched the backend, and finished with zero pending outbox operations while the new encrypted-vault startup path was active.
 
-## Ordered execution roadmap
+## Initial execution roadmap
 
 1. **Continuous synchronization and fault recovery — current.** Files: `src/cloudSync/persistence.js`, `worker.js`, `scripts/electron-playwright-sync-acceptance.js`. Acceptance: UI edits/deletes, scoped offline restart, exact identities, relationships, tombstone retention, and totals converge without duplication. Verified: migration, bidirectional UI edits/deletes, offline replay across restart, backend ownership, and restart. Next: lost-response retries and updates during conflict resolution.
 2. **Encrypted academic workspaces and offline unlocking — current.** Files: `src/cloudSync/workspaceSecurity.js`, `src/db.js`, `workspaceMigration.js`, Electron key IPC/preload, and `AccountPanel.js`. Implemented: AES-GCM vault envelopes, versioned Dexie vault schema, OS-backed account-key wrapping, authenticated account-key access, PBKDF2/AES-GCM offline credential wrapping, lock/unlock lifecycle, and explicit offline UI. Verified: encrypted-vault initialization is active during authenticated two-instance acceptance without regressing synchronization. Electron verified vault inspection, failure rollback, credential and corruption rejection, and offline recovery. Next: protect files and backups.
@@ -50,7 +54,7 @@ Status vocabulary is intentionally strict: a utility or migration is not marked 
 
 **Current work** follows local baseline 874fd09 and backend commits 3141ab0 and a156a33, and runtime audit updates in 402eec2. See VERIFICATION_REPORT.md for scope. Restore and resolution now run through the global account menu. Extend acceptance to simultaneous delete and edit, a third edit during resolution, and related class and assignment recovery.
 
-## Release blockers
+## Initial release blockers
 
 Encrypted academic workspaces/offline unlock, account switching hardening, broader conflict and deletion tests, shared timers, media, hosted staging, and real-data acceptance remain release-blocking. No production-ready claim is made.
 
@@ -151,3 +155,11 @@ Guest NSIS packaging, isolated unpacked guest startup, detector synthetic checks
 The --diagnostics test verified opt-in, a single-field app_open payload, separate consent on the other device, opt-out, erasure in local PostgreSQL and reload. Consent now checks both account and database. --media --turn exercised encrypted optional TURN settings, reload, Chromium ICE configuration, removal and an actual direct 734936-byte WebRTC transfer with offline hash verification. Both closed profiles passed marker inspection. No live TURN service was used. The staging runbook now requires forward migrations through 018.
 
 Next address interruption between server deletion confirmation and local workspace removal. Add startup recovery and terminate disposable Electron at each boundary, testing both retention choices. Outstanding external gates include signed upgrade rehearsal, hosted Google/SMTP and staging, actual relay traversal, physical camera and an authorized isolated real-data migration.
+
+## Restart-safe desktop deletion after fd804fd
+
+Electron now saves an OS-encrypted intent before the request and a confirmed deadline before deleting anything. Startup checks unresolved requests against the server before opening the workspace. Confirmed cleanup retries database deletion, remembered address removal, workspace key removal and session clearing. An unconfirmed request can be set aside explicitly while retaining local data. See SECURITY_MODEL.md.
+
+Local --lifecycle, --lifecycle --crash and --lifecycle --lost-response passed. The interruption tests closed and relaunched disposable Electron before and after IndexedDB removal. They also dropped the response after server acceptance and suppressed a request before dispatch. Verified recovery of 100 hours, preserved session and workspace for the unsubmitted request, independent archive, absence of account database, key, session and journal after confirmed cleanup. Both Electron security suites passed. A freshly built unsigned directory package passed local HTTPS sign-up, linked two-hour synchronization, session restart, cancellation/replay checks, deletion and local cleanup, with marker scans before and after. This was a controlled process restart, not a physical power-loss test.
+
+Next exercise protected media recovery across independent archive export and explicit import. Validate the archive assets, match stable course links, present a media preview and preserve existing versions. Today the archive includes supported media, but ordinary JSON import reads structured records only.

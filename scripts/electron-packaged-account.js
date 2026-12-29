@@ -118,9 +118,26 @@ async function main(){
   assert.equal(rows[0].payload.durationSeconds,7200);
   assert.equal(rows[0].payload.subjectStableId,'subject-fixture');
   await app.close();app=null;
+  require('./inspect-synthetic-profile')(directory,[auth.access_token,auth.refresh_token,password]);
   const reopened=await launch();
   await account(reopened).waitFor({timeout:25000});
   assert.equal(await reopened.evaluate(async()=>(await window.logitDesktop.loadAuthSession()).user.id),auth.user.id);
+  const dialogs=[];
+  reopened.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.accept();});
+  await account(reopened).click();
+  await reopened.getByRole('button',{name:'Account settings',exact:true}).click();
+  await reopened.getByText('Delete account',{exact:true}).click();
+  await reopened.getByLabel('Local data on deletion').selectOption('remove');
+  await reopened.getByLabel('Confirm account email').fill(email);
+  await reopened.getByRole('button',{name:'Schedule account deletion'}).click();
+  await reopened.getByRole('button',{name:'Guest',exact:true}).waitFor({timeout:25000});
+  assert.ok(dialogs.at(-1).startsWith('Deletion scheduled.'));
+  assert.equal(await reopened.evaluate(async id=>(await indexedDB.databases()).some(d=>d.name.endsWith(id)),auth.user.id),false);
+  assert.equal(fs.existsSync(path.join(directory,'logit-removal.bin')),false);
+  assert.equal(fs.existsSync(path.join(directory,'logit-auth-session.bin')),false);
+  assert.deepEqual(fs.readdirSync(path.join(directory,'logit-workspace-keys')),[]);
+  console.log('PASS packaged account deletion request and local cleanup');
+
   await app.close();app=null;
   require('./inspect-synthetic-profile')(directory,[auth.access_token,auth.refresh_token,password]);
   console.log('PASS packaged HTTPS authentication, encrypted session restart, two-hour synchronization and stable relationship');

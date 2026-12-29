@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import Dexie from 'dexie';
-import {getProfileStorage,setProfileStorage,getRuntimeProfile} from './profile';
-import {createSupabaseClient,loadSession,clearSession} from './supabaseClient';
+import {getProfileStorage,setProfileStorage,getRuntimeProfile,workspaceName} from './profile';
+import {createSupabaseClient,loadSession} from './supabaseClient';
 import {exportWorkspace,serializeWorkspace} from './portability';
 import {readPrivateAsset,lockWorkspace,wrapWorkspaceKey,unwrapWorkspaceKey,encryptJson,decryptJson} from './workspaceSecurity';
 
@@ -71,6 +71,20 @@ export function IndependentCopies() {
   </>;
 }
 
+export async function finishRemoval(database,job) {
+  const {account,workspace}=job;
+  const active=getProfileStorage('activeAccountId');
+  if (!account || workspace!==workspaceName(undefined,account) || (active && active!==account))
+    throw Error('Open the original profile to finish removal');
+  const name='StudyTrackerDB-'+workspace;
+  if (database.name===name) await database.delete();
+  else await Dexie.delete(name);
+  if (getProfileStorage('lastLockedAccountId')===account) setProfileStorage('lastLockedAccountId','');
+  setProfileStorage('offlineUnlocked','');
+  setProfileStorage('activeAccountId','');
+  await window.logitDesktop.accountRemoval('finish',account);
+}
+
 export default function AccountDeletion({database,session}) {
   const [choice,setChoice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -95,28 +109,20 @@ export default function AccountDeletion({database,session}) {
         await retain(database,form.pin.value);
         setProfileStorage('hasIndependentArchive','1');
       }
-      deadline=await client.requestDeletion(active);
-      if (!deadline) throw Error('No deletion deadline returned');
+      const job=await window.logitDesktop.accountRemoval('schedule',account);
+      deadline=job.deadline;
       window.dispatchEvent(new Event('logit-sign-out'));
       await lockWorkspace(database,account,{disableOfflineUnlock:true});
-      await database.delete();
-      await window.logitDesktop.forgetWorkspaceKey(account);
-      await window.logitDesktop.rememberCurrent(false);
-      if (getProfileStorage('lastLockedAccountId')===account) setProfileStorage('lastLockedAccountId','');
-      setProfileStorage('offlineUnlocked','');
-      setProfileStorage('activeAccountId','');
-      await clearSession();
+      await finishRemoval(database,job);
       await client.signOut(active.access_token).catch(()=>{});
       window.alert('Deletion scheduled. Sign in again to recover before '+new Date(deadline).toLocaleString());
       window.location.reload();
     } catch (error) {
       if (deadline) {
         window.alert('Cloud deletion scheduled. Local removal was interrupted. Check this device before disposal.');
-        await clearSession().catch(()=>{});
-        setProfileStorage('activeAccountId','');
         window.location.reload();
       } else {
-        setMessage(error.message+' Sign in again to check account status. No local workspace was removed.');
+        setMessage(error.message+' Restart to check account status before retrying.');
         setBusy(false);
       }
     }
