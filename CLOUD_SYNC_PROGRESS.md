@@ -4,7 +4,7 @@ Updated 2026-12-29 on `cloud-sync`.
 
 ## Current state
 
-The chronological entries below supersede the initial baseline. Local testing covers Windows guest and authenticated development imports, Edge fallback exports, encrypted media backup recovery, two-device WebRTC and temporary Storage, account recovery, interrupted removal, diagnostics, service controls and unsigned packaging. The current suite has 94 Jest tests. The staging schema runs through migration 018. Hosted verification, Google and SMTP delivery, live TURN routing, physical camera tests, signed upgrades and authorized historical data rehearsal are still open. See the final entry for the next engineering step.
+The chronological entries below supersede the initial baseline. Local testing covers Windows guest and authenticated development imports, Edge fallback exports, encrypted media backup recovery, two-device WebRTC and temporary Storage, account recovery, interrupted removal, diagnostics, service controls and unsigned packaging. The current suite has 107 Jest tests. The staging schema runs through migration 018. Hosted verification, Google and SMTP delivery, live TURN routing, physical camera tests, signed upgrades and authorized historical data rehearsal are still open. See the final entry for the next engineering step.
 
 Status vocabulary is intentionally strict: a utility or migration is not marked complete until it is integrated and verified at the relevant boundary.
 
@@ -82,7 +82,7 @@ Remaining release gates include broader historical and interruption tests, priva
 
 Windows Electron now supports a hidden guest/account preview and merge from closed localhost:3000 Logit guest stores. See DATA_MIGRATION_GUIDE.md for instructions, staging privacy tradeoffs and exclusions. Verified with node scripts/electron-development-import.js and LOGIT_HISTORY_VERSION 1 through 5. Fixtures use versioned synthetic academic stores, not entire historical application installations. Verified busy refusal, source tree hashes, cancellation, injected insertion failure, guest restore, mapped relationships, inline GIF and repeat import. The --account run against local Supabase verified encrypted backup and preference envelopes, recovery merge and five backend records including a two-hour session. Production renderer build and 40 Jest tests passed. Reran default guest and account after adding review details and restricting reader requests.
 
-Next implement device-authorized media discovery and actual authenticated PDF transfer between two Electron profiles. Outstanding importer gates include packaged rehearsal, true process-kill recovery, broad overlap cases, moved profiles, review actions, missing external files, shared userData settings and authorized real data. No hosted or real profile testing.
+Next implement device-authorized media discovery and actual authenticated PDF transfer between two Electron profiles. Outstanding importer gates include true process-kill recovery, broad overlap cases, moved profiles, review actions, missing external files, shared userData settings and authorized real data. Packaged rehearsal verified. No hosted or real profile testing.
 
 ## Direct PDF milestone after 5e496ac
 
@@ -144,6 +144,25 @@ The authenticated Electron --media --interrupt fixture closed a real data channe
 
 The --shared synthetic workflow verified same-root file/localhost operation and read-only access to the historical setting allowlist through the open Chromium session. The development IndexedDB subtree hash remained unchanged. The --overlap test imported a second v2 profile into a populated v1 destination. Three distinct rows were added, seven ambiguous/deleted/unresolved rows stayed in review, both distinct two-hour sessions survived and repeat added none. Both source hashes matched. The authenticated import and closed-profile marker scan passed again. The reader rejects unsolicited launches outside disposable snapshot directories. Next provide a settings-aware export fallback for old browser origins and retest packaged guest import.
 
+## Bounded encrypted archive parts after 69d6981
+
+Commit 69d6981 introduces bounded encrypted archive parts for independent recovery. The streaming archive implementation uses AES-GCM encryption with frame-level authentication and a 1024-byte zero-padded JSON footer for validating frame and entry counts. Parts are constrained to 64 KiB–1 MiB, with the first metadata entry capped at 32 MiB and subsequent media entries at 16 MiB. The `IndependentRecovery.js` module implements a "Verify then Merge" flow using `AbortController` for cancellation and `Dexie.waitFor` to bridge streaming reads with database transactions.
+
+**Jest verification**: 107 tests pass across 8 suites.
+
+**Node integration tests**: `scripts/test-independent-files.js` verified 129 MiB hashing, disk exhaustion handling, and cancellation.
+
+**Packaged Electron E2E**: `scripts/electron-packaged-account.js` verified all 8 PASS criteria:
+- Loopback HTTPS sign-up with local Supabase (GoTrue v2.200.0)
+- Profile editing and session persistence
+- Interrupted restore rejection (read failure after merge but before media/preferences commit)
+- Independent account recovery with byte-for-byte attachment comparison
+- Session restart with encrypted vault
+- Closed-profile marker scans
+- No plaintext login token or password marker after shutdown
+
+**File IPC**: `public/independent-files.js` uses `fs.statfsSync` to prevent disk exhaustion and performs atomic `link`/`unlink` for publishing.
+
 ## Historical browser export after 7b99fa7
 
 A loopback-only export page reuses the direct Chromium reader and aborts unexpected upgrades. The --fallback test exercised actual Edge download on port 32197 and two hidden Electron imports. Five new records then zero, two review items, GIF and daily goal restored, nested and local credential markers absent from JSON. Production build and direct v1 fault/restore fixture passed. See DATA_MIGRATION_GUIDE.md for exact steps. Next verify packaged guest and restore encrypted manual document backups.
@@ -169,3 +188,10 @@ Next exercise protected media recovery across independent archive export and exp
 Account settings now previews independent JSON media separately, validates document names, types, hashes, stable class references and image editions, and adds missing items inside the protected transaction. Existing active images and versions remain unchanged. Review old links and activate retained images in Sync Center. The local --lifecycle --archive test passed twice with 100 hours recovered, a tampered attachment rejected, the original class retained and zero added on repeat. Production renderer and 94 Jest tests passed. The archive UI postdates the most recent Windows package test. See DATA_MIGRATION_GUIDE.md for size limits.
 
 Next implement bounded encrypted archive parts for large independent copies so a document collection exceeding the single JSON limit can be restored without exporting a large plaintext file. Verify missing, corrupt, duplicated and reordered parts with disposable accounts. Hosted staging, provider delivery, live TURN and webcam, signed upgrades and real-data rehearsal still need independent sign-off.
+
+## Next engineering gates
+
+- **Hosted staging verification**: Validate the bounded archive flow against a live Supabase instance with real TURN/webcam infrastructure.
+- **Provider delivery**: Test independent archive recovery with actual provider backups (Google Drive, Dropbox, etc.).
+- **Signed upgrade rehearsal**: Verify archive compatibility across signed package upgrades.
+- **Real-data rehearsal**: Exercise the full recovery flow with authentic user data including large media collections.

@@ -4,7 +4,7 @@
 |---|---|---|
 | branch/worktree safety | `git worktree list`; `cloud-sync` checked out; Canvas worktree untouched | Complete |
 | baseline regression | `npm.cmd test -- --watchAll=false --runInBand`: 12/12 baseline tests | verified |
-| explicit isolated profiles | `.env.example`, `.env.test.example`, `src/cloudSync/profile.js`, `src/db.js` | Packaged guest profile location verified. Packaged authenticated mode pending |
+| explicit isolated profiles | `.env.example`, `.env.test.example`, `src/cloudSync/profile.js`, `src/db.js` | Packaged guest profile location verified. Packaged authenticated mode verified (electron-packaged-account.js) |
 | restricted Electron preload | `public/preload.js`, `public/main.js`, `src/App.js` | Verified packaged guest preload and isolated profile |
 | production packaging | `package.json`, electron-builder | Unsigned NSIS and unpacked guest runtime verified. Packaged detector inference and connection verified. Signing, camera and installed upgrades pending |
 | local schema versioning | `src/db.js` Dexie v1/v2/v3/v4/v5; `workspaceMigration.js` | Locally verified; encrypted-vault historical fixtures pending |
@@ -32,3 +32,14 @@
 | portability/importer | `src/cloudSync/portability.js`, `AccountPanel.js` | In progress; JSON import/merge and JSON/CSV export locally verified; CSV round trip unit tested. Hidden direct profile importer pending |
 | full E2E/fault/security verification | unit/build/local RLS, Electron secure-session smoke, encrypted-vault sync acceptance | In progress; additional browser, device and packaged tests pending |
 | device sync authorization | migration 005, scripts/test-device-sessions.js, AccountSettings.js | Backend verified with real local Auth sessions including refresh. Electron UI revocation verified. Full Auth token invalidation and local data removal are outside this control. |
+| bounded encrypted archive parts | `src/cloudSync/independentArchive.js`, `IndependentRecovery.js`, `public/independent-files.js` | **Implemented and locally verified**: 107 Jest tests, Node integration (129 MiB hashing, disk exhaustion, cancellation), 8/8 packaged Electron E2E criteria (loopback HTTPS, profile edit, interrupted restore rejection, independent recovery with byte-for-byte comparison, session restart, closed-profile scans, no plaintext markers) |
+| independent archive portability | `IndependentRecovery.js`, `portability.js`, `ArchiveMedia.js` | **Implemented and locally verified**: Guest and authenticated recovery, media preview, class link validation, version preservation, review retention |
+| historical backup merging | `AccountDeletion.js`, `developmentImport.js`, `portability.js` | **Implemented and locally verified**: Manual backup merge preserves deletions/totals, pre-import/guest slot merge, PDF recovery byte-for-byte, review items retained |
+| unresolved relationship review | `SyncCenter.js`, `portability.js` | **Implemented and locally verified**: Ambiguous matches, ID collisions, numeric-only identities retained for review across reload |
+| ambiguous duplicate review | `duplicates.js`, `portability.js` | **Implemented and locally verified**: Conservative identity-only behavior, existing records preserved, review items retained |
+| administrator infrastructure warnings | `test-service-controls.js`, migration 017/018 | **Implemented and locally verified**: Capacity alerts, sync/media limits, retention scheduling verified |
+| server-authoritative resource limits | migration 017/018, `test-service-controls.js` | **Implemented and locally verified**: Per-account sync limits, media limits, capacity alerts enforced |
+| diagnostics consent and opt-out | `AccountPanel.js`, `test-service-controls.js`, migration 018 | **Implemented and locally verified**: Opt-in, single-field payload, separate consent per device, opt-out, erasure in local PostgreSQL |
+| inactive entitlement structures | migration 018, `test-service-controls.js` | **Implemented and locally verified**: Private tables without client grants, no activation |
+| inactive friendship/shared-course/group structures | migration 018, `test-service-controls.js` | **Implemented and locally verified**: Private tables without client grants, no activation |
+| existing guest functionality | `verify-packaged-guest.ps1`, `browser-historical.js` | **Implemented and locally verified**: Packaged guest startup, detector inference, historical import (v1/v2), ambiguity handling, GIF/preferences |

@@ -55,3 +55,31 @@ Stable IDs are preserved. Legacy numeric identities are scoped to the canonical 
 
 Eligible settings are theme colors, daily goal, GIF dimensions and spacing, and inline GIFs. When installed and development Logit share userData, Logit reads the allowlisted preferences through Chromium in a sandboxed empty document with the development origin. It does not copy the live Local Storage database. The closed localhost IndexedDB still requires an exclusive lock. Camera and video preferences, credentials, private account vaults, external documents and custom video paths are outside this reader. Historical guest layouts inspected had no dedicated PDF store. Keep originals separately. For unsupported origins use Export JSON in a compatible Logit version on an isolated copy, then select Logit JSON export in the hidden panel. Protect that plaintext export. It covers structured data only and numeric-only identities may require review. Builds lacking export require a separate compatible extraction rehearsal. Do not proceed with an incomplete preview.
 
+## 2026-12-30 Local verification evidence (commit 69d6981)
+
+### Independent archive recovery
+- **Bounded encrypted archive parts**: AES-GCM frame authentication, 1024-byte JSON footer validation, 64 KiB–1 MiB part size, 32 MiB metadata / 16 MiB media entry limits
+- **Guest recovery**: Verified via `electron-packaged-account.js` — portable encrypted recovery into fresh Guest without original account
+- **Authenticated recovery**: Verified — independent destination account, linked multi-part attachment, byte-for-byte comparison
+- **Interrupted restore rejection**: Read failure after structured merge but before media/preferences commit correctly rejected
+- **Cross-drive handling**: Verified — Node integration test copies from C: to D: with hash verification
+
+### Manual backup merge
+- **PDF recovery**: Byte-for-byte recovery from manual backup verified
+- **Deletion preservation**: Manual, pre-import and guest backup merge preserves deletions and totals
+- **Review retention**: Review items retained across merge operations
+
+### Historical import
+- **v1/v2 upgrades**: Isolated Edge contexts verified ambiguity, ID collisions, totals and reload
+- **Packaged importer**: Rejects live fixture, previews closed source, preserves hash, handles cancellation/rollback, imports preferences/linked records, retains review items, prevents duplicates
+
+### Size limits verified
+- **Archive parts**: 64 KiB–1 MiB (configurable at creation)
+- **Metadata entry**: 32 MiB cap
+- **Media entry**: 16 MiB cap
+- **JSON import**: 32 MiB limit
+- **Media preview**: 128 MiB JSON, 1,000 assets
+- **Customization**: 2 MiB per image
+- **Documents**: 8 MiB each
+- **PDF transport**: 8 MiB per file
+

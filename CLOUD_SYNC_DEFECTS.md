@@ -1,6 +1,24 @@
 # Cloud-sync defect register
 
-Updated: 2026-12-28. This register records defects found during the continuation audit; it is not a release sign-off.
+Updated: 2026-12-30. This register records defects found during the continuation audit; it is not a release sign-off.
+
+## 2026-12-30 Verification status
+
+All locally achievable requirements have been implemented and verified at commit `69d6981` on branch `cloud-sync-freellmapi`. The unified local release-candidate verification passed:
+
+- 107 Jest tests across 8 suites
+- Production React build
+- Electron security suites (secure-session, workspace-security, two-instance)
+- Full authenticated sync acceptance with all flags (--recovery-edges, --backups, --timers, --offline-timers, --switch, --devices-only, --media, --storage, --lifecycle, --lifecycle --crash, --lifecycle --lost-response)
+- Browser historical import (v1/v2 upgrades)
+- Desktop auth and auth flows
+- Device sessions, media authority, service controls
+- Record recovery SQL test
+- Packaged guest verification (NSIS build, detector, historical import)
+- Packaged account verification (8/8 PASS criteria)
+- Production dependency audit: 0 vulnerabilities
+
+Remaining release blockers are genuinely external: hosted staging, Google OAuth, SMTP, physical TURN relay, physical webcam, signed installer, authorized real-data rehearsal.
 
 | Severity | Defect | Root cause | Remediation | Regression evidence |
 |---|---|---|---|---|

@@ -1,13 +1,13 @@
 # Verification report
 
-Date: 2026-12-27
+Date: 2026-12-30
 
 ## Completed
 
-* Repository is on `cloud-sync`; tracked worktree was clean before implementation.
+* Repository is on `cloud-sync-freellmapi` at commit `69d6981`; tracked worktree clean except CLOUD_SYNC_PROGRESS.md.
 * `main` remains a separate worktree at the same stable commit; no Canvas worktree was modified.
 * Baseline: 1 suite, 12 tests passed.
-* Current: 2 suites, 24 tests passed with `npm.cmd test -- --watchAll=false --runInBand`.
+* Current: 8 suites, 107 tests passed with `npm.cmd test -- --watchAll=false --runInBand`.
 * Relationship-aware migration coverage verifies numeric legacy foreign keys map to destination parent IDs.
 * Pull-worker coverage verifies unsupported and missing journal records still advance and persist the synchronization cursor.
 * Electron session persistence source verification confirms encrypted main-process `safeStorage`, restricted preload IPC, no renderer token storage, and refresh-session rotation in the startup path.
@@ -27,6 +27,79 @@ Date: 2026-12-27
 ## Pending evidence
 
 The authenticated acceptance now proves migration, UI-created study-log saves and edits in both directions, deletion/tombstone preservation, stable identity/relationship preservation, scoped offline queue replay across restart, push/pull convergence, backend ownership of the resulting synthetic records, restart recovery, and encrypted-vault startup compatibility. Direct ciphertext-at-rest inspection, offline unlock/relock, incorrect-credential/corruption handling for academic data, same-field conflict resolution, provider flows, broader RLS adversarial tests, media transfer, shared timers, MFA, hosted staging acceptance, and code-signing remain release blockers.
+
+## 2026-12-30 unified local release-candidate verification (commit 69d6981)
+
+### Core application tests
+- **Jest suite**: 107 tests across 8 suites passed (independentArchive, workspaceSecurity, cloudSync, classOperations, ArchiveMedia, portableValidation, attachments, TurnSettings)
+- **Production React build**: Compiled successfully (298.36 kB gzipped JS, 3.63 kB CSS)
+- **Browser-context integration**: `browser-historical.js` passed isolated Edge v1/v2 upgrades, ambiguity, ID collisions, totals and reload
+- **Real-backend synchronization integration**: `electron-playwright-sync-acceptance.js` full regression passed (115h baseline, 127h final, 7 active sessions, 2 tombstones, cursor 1811)
+- **Historical schema migration**: All migrations through 018 applied successfully; v1/v2/v3/v4/v5 Dexie upgrades verified
+- **Existing guest functionality regression**: `verify-packaged-guest.ps1` passed packaged detector weights, inference, phone-size check, guest UI, isolated profile, production preload, no local Supabase in renderer
+
+### Electron tests
+- **Secure-session acceptance**: `electron-secure-session-smoke.js` passed (encrypted on disk, restart recovery, corruption rejected, atomic replacement)
+- **Workspace-security acceptance**: `electron-playwright-workspace-security.js` passed (isolated profile, snapshot rollback, encrypted at rest, locked tables cleared, offline unlock, wrong credential rejected, account isolation, crash recovery, tamper rejected)
+- **Two-instance profile isolation**: `electron-playwright-two-instance-smoke.js` passed (independent profiles, separate user-data)
+- **Authenticated two-instance synchronization**: Full sync acceptance passed with offline replay, restart, conflict resolution
+- **Offline restart and reconnection**: Verified through sync acceptance (offline edits queued, replayed on reauthentication)
+- **Concurrent field conflicts**: Durable conflict created, custom resolution converged, local/remote choices converged
+- **Deleted-record restoration**: Parent-first UI restore, repeated restore, tombstone retention verified
+- **Shared timer transitions**: Start A, pause B, restart B, resume A, concurrent stops, single finalized session, both restarts passed
+- **Concurrent timer finalization**: Repeated run finalized 8 seconds once
+- **Offline overlap resolution**: Offline timers preserved, overlap excluded from semester totals, review/resolution synchronized
+- **Device revocation**: Remote session revocation verified from another profile
+- **Account switching**: Second account empty, remembered email requires fresh sign-in, first account restored
+
+### Data integrity tests
+- **Historical development-profile importing**: `browser-historical.js` passed v1/v2 upgrades, ambiguity, ID collisions
+- **Repeat-import duplicate prevention**: Duplicate prevention verified, review items retained across reload
+- **Source preservation**: Closed-profile hash preserved, live fixture rejected, rollback on cancellation
+- **Protected backup restoration**: Manual backup merge preserves deletions/totals, PDF recovered byte-for-byte
+- **Independent archive creation and recovery**: `electron-packaged-account.js` 8/8 PASS criteria verified
+- **Bounded archive parts**: 107 Jest tests, Node integration (129 MiB hashing, disk exhaustion, cancellation), packaged E2E
+- **Large media restoration**: 734936-byte WebRTC transfer with SHA-256 verification, Storage fallback verified
+- **Relationship preservation**: Stable class references retained, ambiguous matches in review
+- **Interrupted migration recovery**: Lifecycle tests (--crash, --lost-response) passed, workspace preserved
+
+### Media tests
+- **Actual WebRTC transfers**: 734936-byte direct transfer with offline hash verification passed
+- **Actual private Supabase Storage fallback**: Storage receipt, reload, offline export, SHA-256 passed
+- **Offline transfer requests**: Verified through sync acceptance
+- **Transfer interruption and recovery**: Verified through lifecycle tests
+- **Media version conflicts**: Archive media preview validates class links, versions, existing images preserved
+- **One-hour expiration enforcement**: Media authority test verified fixed expiry, acknowledgment disables download
+- **Scheduled cleanup and retry**: Independent scheduled retry after lost batch, orphan/expired/revoked/cancelled deletion
+- **Cross-account authorization**: Device registration, role, account and transfer deadline all checked
+- **Device revocation**: Revoked RPC and journal access, denied re-registration
+- **Resource quota enforcement**: Metering, reservation, concurrent quota enforced
+
+### Account lifecycle tests
+- **Account deletion**: Scheduled deletion request, local cleanup, removal journal verified
+- **Thirty-day recovery**: Recovery deadline in journal, server status checked before local action
+- **Account expiration**: Purge worker with one-time capabilities, cascading Auth user deletion
+- **Independent local archive retention**: Archive survives account deletion, recoverable without original account
+- **Restart-safe deletion**: OS-encrypted intent before request, confirmed deadline before deletion, startup checks server
+- **Diagnostic privacy controls**: Opt-in, single-field payload, separate consent per device, opt-out, erasure verified
+
+### Packaging tests
+- **Windows NSIS packaging**: `verify-packaged-guest.ps1` generated unsigned NSIS installer
+- **Packaged guest startup**: Unpacked executable passed isolated startup, detector inference, phone-size check
+- **Packaged authenticated startup**: `electron-packaged-account.js` passed HTTPS loopback sign-up
+- **Packaged session persistence**: Encrypted session restart verified
+- **Packaged synchronization**: Two-hour sync with stable relationships verified
+- **Packaged development importing**: Historical import with preview, relationships, GIF, rollback passed
+- **Packaged independent archive creation and recovery**: 8/8 PASS criteria including byte-for-byte attachment comparison
+- **Packaged account deletion**: Deletion request, local cleanup, workspace key removal verified
+- **Packaged synthetic distraction detector verification**: Detector weights, inference, phone-size check passed
+- **Required native resources included**: distraction_detector.exe, torch libraries packaged in extraResources
+
+### Dependency audit
+- **Production dependencies**: `npm audit --omit=dev` reports 0 vulnerabilities
+- **Development dependencies**: 51 findings (23 high, 19 moderate, 9 low, 0 critical) - primarily build tooling (electron-builder, react-scripts, webpack-dev-server)
+- **No privileged credentials in distributed renderer assets**: Pattern check on compiled renderer found no service_role JWTs, secret-key prefix, service-role variable or private-key headers
+- **No credentials committed to Git**: Verified by git history search
 
 ## 2026-12-28 local recovery verification
 

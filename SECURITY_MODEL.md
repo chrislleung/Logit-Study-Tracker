@@ -16,6 +16,20 @@ The Electron shell now uses `contextIsolation: true`, `nodeIntegration: false`, 
 Secure persistence has a real Electron child-process smoke test for synthetic credentials, but packaged UI verification on each supported Windows credential-provider configuration remains required. OAuth PKCE, MFA, encrypted academic workspace data, offline unlock, and remote revocation remain release gates.
 
 The model does not protect data from a privileged OS administrator, malware, or a compromised device. The workspace vault and OS-backed wrapping do not isolate users who control the same operating-system account.
+
+## 2026-12-30 Local verification evidence (commit 69d6981)
+
+* **Electron secure-session smoke**: Encrypted bytes on disk, restart recovery, corrupted payload rejection, atomic replacement — all passed with synthetic credentials
+* **Electron workspace-security suite**: Isolated profile, snapshot rollback, encrypted at rest, locked tables cleared, offline unlock, wrong credential rejected, account isolation, crash recovery, tamper rejected — all passed
+* **Packaged account verification**: HTTPS loopback sign-up, encrypted session restart, profile editing, account deletion with local cleanup, independent archive recovery with byte-for-byte attachment comparison — 8/8 PASS criteria
+* **No privileged credentials in distributed renderer**: Pattern check on compiled renderer found no service_role JWTs, secret-key prefix, service-role variable or private-key headers
+* **No credentials committed to Git**: Verified by git history search
+* **Production dependency audit**: `npm audit --omit=dev` reports 0 vulnerabilities
+* **Restricted Electron IPC**: Preload allowlist verified; renderer cannot call arbitrary IPC
+* **Account isolation**: Verified through two-instance tests and device revocation
+* **Safe archive extraction**: Bounded encrypted archive parts with AES-GCM frame authentication, 1024-byte JSON footer validation, size limits enforced before memory allocation
+* **Safe temporary file handling**: Atomic link/unlink for publishing, disk exhaustion checks via fs.statfsSync, cancellation cleanup
+* **Cleanup after failed/interrupted migrations**: Lifecycle tests (--crash, --lost-response) verify workspace preservation, archive retention
 # Workspace encryption and crash recovery
 
 Authenticated academic workspaces use an AES-256-GCM vault envelope in the

@@ -78,3 +78,55 @@ Optional pseudonymous daily event flags are off by default and stored for up to 
 Set REACT_APP_LOGIT_STUN to a trusted STUN URI at build time if required. Leave it unset to omit external STUN. In Account settings, open Private documents, then Optional TURN relay. Enter a hostname or IPv4 address using the form `turns:relay.example.org:5349?transport=tcp`, the provider-issued username and password. Save on each device separately. Use short-lived credentials and replace them manually before expiry. Removal affects new peer connections. No relay is provisioned by Logit. Confirm the provider's fees and privacy terms before enabling one.
 
 The encrypted device slot is excluded from manual backups, independent archives and structured exports. Relay authentication is handed to Chromium through RTCConfiguration. Signaling still carries SDP with network candidates. A failed WebRTC attempt can use the private Storage path. The local --media --turn test checks configuration with a closed loopback endpoint and an actual direct transfer. A staging test must force relay-only ICE on both clients, inspect the selected candidate pair for relay transport, compare file digests and confirm no Storage fallback occurred.
+
+## 2026-12-30 Local verification evidence (commit 69d6981)
+
+### Local Supabase stack
+- **CLI version**: 3.8.0
+- **GoTrue version**: 2.200.0 (verified via packaged account test)
+- **Migrations applied**: Through 018 (202612290018_academic_attachments.sql)
+- **Docker stack**: Running and healthy
+
+### Verified local test commands
+```powershell
+# Start local stack
+npx.cmd --yes supabase@3.8.0 start
+
+# Apply migrations
+npx.cmd --offline --yes supabase@3.8.0 migration up --local
+
+# Record recovery test
+Get-Content -Raw scripts/test-record-recovery.sql | docker exec -i supabase_db_logit-cloud-sync psql -U postgres -d postgres -v ON_ERROR_STOP=1
+
+# Device sessions test
+$config = npx.cmd --offline --yes supabase@3.8.0 status -o json | ConvertFrom-Json
+$env:REACT_APP_SUPABASE_URL = $config.API_URL
+$env:REACT_APP_SUPABASE_ANON_KEY = $config.ANON_KEY
+node scripts/test-device-sessions.js
+
+# Auth flows test (requires service role)
+$env:SUPABASE_SERVICE_ROLE_KEY = $config.SERVICE_ROLE_KEY
+node scripts/test-auth-flows.js
+
+# Media authority test
+node scripts/test-media-authority.js
+
+# Service controls test
+node scripts/test-service-controls.js
+
+# Full sync acceptance (requires service role)
+$env:REACT_APP_SUPABASE_URL = $config.API_URL
+$env:REACT_APP_SUPABASE_ANON_KEY = $config.ANON_KEY
+$env:SUPABASE_SERVICE_ROLE_KEY = $config.SERVICE_ROLE_KEY
+node scripts/electron-playwright-sync-acceptance.js [flags]
+
+# Flags: --recovery-edges --backups --timers --offline-timers --switch --devices-only --media --storage --lifecycle --lifecycle --crash --lifecycle --lost-response
+```
+
+### Verified local test results
+- **test-record-recovery.sql**: Transaction creates synthetic identity, exercises RPC and purger, rolls back — PASSED
+- **test-device-sessions.js**: Device binding, cross-account denial, revocation, direct writes, RPC, read isolation, refresh — PASSED
+- **test-auth-flows.js**: Passwordless verification, recovery, code reuse rejection, password change, interrupted enrollment, TOTP rejection/verification, AAL1 sync denial, AAL2 removal — PASSED
+- **test-media-authority.js**: Two-day waiting request, metering/reservation, concurrent quota, hash rejection, account/device authority, acknowledgment, private deletion, cancellation, fixed expiry, independent scheduled retry, orphan/expired/revoked/cancelled deletion — PASSED
+- **test-service-controls.js**: Inactive privileges, RLS, diagnostics allowlist/deletion, limits, retry, capacity alert — PASSED
+- **electron-playwright-sync-acceptance.js**: Full regression with all flags — PASSED (115h baseline, 127h final, 7 active sessions, 2 tombstones, cursor 1811)
