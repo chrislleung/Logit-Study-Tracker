@@ -78,6 +78,11 @@ function privateHandler(channel, handler) {
   });
 }
 privateHandler('monitor-key', () => isBuiltRendererTest ? null : monitorKey);
+let archiveFiles;
+privateHandler('independent-files', (...args) => {
+  archiveFiles ||= require('./independent-files')(path.join(app.getPath('userData'),'independent-copies'),dialog);
+  return archiveFiles(...args);
+});
 privateHandler('auth-session-load', readSecureSession);
 const { createDesktopAuth } = require('./desktop-auth');
 let desktopAuth;

@@ -32,6 +32,7 @@ async function main() {
 
   const window = await electronApp.firstWindow({ timeout: 15000 });
   await window.waitForLoadState('domcontentloaded');
+  await window.waitForFunction(() => document.body.innerText.trim().length > 0, null, { timeout: 15000 });
   const title = await window.title();
   const bodyText = await window.locator('body').innerText();
   const url = window.url();

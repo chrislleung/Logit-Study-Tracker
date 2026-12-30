@@ -1,3 +1,4 @@
+/* global globalThis:readonly */
 import { createOutboxOperation } from './outbox';
 import { createStableId, ensureStableId } from './ids';
 import { getActiveWorkspace } from './context';

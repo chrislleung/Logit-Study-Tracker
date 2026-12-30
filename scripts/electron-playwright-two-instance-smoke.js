@@ -28,6 +28,9 @@ async function main() {
 
   try {
     [instanceA, instanceB] = await Promise.all([launch(profileA), launch(profileB)]);
+    await Promise.all([instanceA, instanceB].map(({ window }) =>
+      window.waitForFunction(() => document.body.innerText.trim().length > 0, null, { timeout: 15000 })
+    ));
     const [urlA, urlB] = [instanceA.window.url(), instanceB.window.url()];
     await instanceA.window.evaluate(() => localStorage.setItem('logit.integration.marker', 'instance-a'));
     const markerA = await instanceA.window.evaluate(() => localStorage.getItem('logit.integration.marker'));

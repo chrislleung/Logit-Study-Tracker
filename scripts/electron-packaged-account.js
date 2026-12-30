@@ -40,7 +40,7 @@ const gateway=https.createServer({key:leaf.private,cert:leaf.cert},(req,res)=>{
   req.pipe(upstream);
 });
 let app;
-async function launch() {
+async function launch(directory=path.join(root,'profile')) {
   const env={...process.env,NODE_EXTRA_CA_CERTS:certFile};
   for (const key of ['ELECTRON_RUN_AS_NODE','LOGIT_ELECTRON_TEST_BUILD','LOGIT_ELECTRON_TEST_URL','SUPABASE_SERVICE_ROLE_KEY']) delete env[key];
   app=await electron.launch({executablePath:path.join(runtime,'logit.exe'),args:['--user-data-dir='+directory,'--disable-gpu'],env});
@@ -126,8 +126,26 @@ async function main(){
   reopened.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.accept();});
   await account(reopened).click();
   await reopened.getByRole('button',{name:'Account settings',exact:true}).click();
+  await reopened.getByLabel('Display name').fill('Archive fixture');
+  await Promise.all([reopened.waitForEvent('domcontentloaded'),reopened.getByRole('button',{name:'Save profile'}).click()]);
+  await reopened.waitForFunction(async()=> (await window.logitDesktop.loadAuthSession())?.user.user_metadata.display_name==='Archive fixture');
+  await reopened.waitForLoadState('domcontentloaded');
+  await account(reopened).click();
+  await reopened.getByRole('button',{name:'Account settings',exact:true}).click();
+  assert.equal(await reopened.getByLabel('Display name').inputValue(),'Archive fixture');
+  console.log('PASS packaged profile editing');
+  const pin=crypto.randomUUID();
+  const fixture=Buffer.from('archive bytes '.repeat(12000));
+  await reopened.getByLabel('Attach to class').selectOption('subject-fixture');
+  await reopened.getByLabel('Save attachment').setInputFiles({name:'recovery.txt',mimeType:'text/plain',buffer:fixture});
+  await reopened.getByText('Verified and saved on this device.').waitFor();
+  await reopened.getByLabel('Save attachment').setInputFiles({name:'second.md',mimeType:'text/markdown',buffer:Buffer.from('# Second')});
+  await reopened.getByText(/^second\.md \(/).first().waitFor();
   await reopened.getByText('Delete account',{exact:true}).click();
-  await reopened.getByLabel('Local data on deletion').selectOption('remove');
+  await reopened.getByLabel('Local data on deletion').selectOption('keep');
+  await reopened.getByLabel('Encrypted part size').selectOption('65536');
+  await reopened.getByLabel('New archive passphrase').fill(pin);
+  await reopened.getByLabel('Repeat archive passphrase').fill(pin);
   await reopened.getByLabel('Confirm account email').fill(email);
   await reopened.getByRole('button',{name:'Schedule account deletion'}).click();
   await reopened.getByRole('button',{name:'Guest',exact:true}).waitFor({timeout:25000});
@@ -137,6 +155,62 @@ async function main(){
   assert.equal(fs.existsSync(path.join(directory,'logit-auth-session.bin')),false);
   assert.deepEqual(fs.readdirSync(path.join(directory,'logit-workspace-keys')),[]);
   console.log('PASS packaged account deletion request and local cleanup');
+  await reopened.getByRole('button',{name:'Guest',exact:true}).click();
+  await reopened.getByText(/Independent copy ·/).click();
+  const transfer=path.resolve(output,'transfer-'+crypto.randomUUID()+'.logit');
+  await app.evaluate(({dialog},filePath)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath});},transfer);
+  await reopened.getByRole('button',{name:'Save encrypted copy'}).click();
+  await reopened.getByText('Encrypted copy saved.').waitFor();
+  await app.close();app=null;
+  const other=await launch(path.join(root,'other'));
+  await other.getByRole('button',{name:'Guest',exact:true}).click();
+  await other.getByText('Recover encrypted copy').click();
+  const verify=async()=>{
+    await other.getByLabel('Encrypted copy file').setInputFiles(transfer);
+    await other.getByLabel('Recovery passphrase').fill(pin);
+    await other.getByText('Verify encrypted copy').click();
+    await other.getByText(/Verified 3 records, 7200 study seconds/).waitFor();
+  };
+  await verify();
+  // Inject an interrupted read after structured records have been merged provisionally.
+  await other.evaluate(()=>{
+    const original=File.prototype.slice;
+    File.prototype.slice=function(start,...args) {
+      if(start>0 && start<this.size-1024) {
+        File.prototype.slice=original;
+        throw Error('Injected late part read failure');
+      }
+      return original.call(this,start,...args);
+    };
+  });
+  await other.getByText('Merge encrypted copy').click();
+  await other.getByText(/Recovery stopped.*Injected late/).waitFor();
+  console.log('PASS interrupted restore rejected before commit');
+  await verify();
+  await other.getByText('Merge encrypted copy').click();
+  await other.getByText(/Imported 3 records and 0 media/).waitFor();
+  console.log('PASS portable encrypted recovery into fresh Guest without original account');
+  const newEmail='restore-'+crypto.randomUUID()+'@example.test';
+  await other.getByRole('button',{name:'Create account'}).click();
+  await other.getByLabel('Email',{exact:true}).fill(newEmail);
+  await other.getByLabel('Password',{exact:true}).fill(crypto.randomUUID()+'!a9');
+  await other.getByRole('button',{name:'Create account'}).last().click();
+  await other.getByRole('button',{name:new RegExp(newEmail)}).click();
+  await other.getByRole('button',{name:'Account settings',exact:true}).click();
+  await other.getByText('Recover encrypted copy').click();
+  await verify();
+  await other.getByText('Merge encrypted copy').click();
+  await other.getByText(/Imported 0 records and 2 media/).waitFor();
+  await other.getByText('Class · Synthetic',{exact:true}).first().waitFor();
+  await other.evaluate(()=>{
+    URL.createObjectURL=blob=>{window.received=blob;return 'blob:test';};
+    HTMLAnchorElement.prototype.click=()=>{};
+  });
+  await other.getByText(/^recovery\.txt \(/).first().getByText('Export plaintext attachment').first().click();
+  await other.waitForFunction(()=>!!window.received);
+  assert.equal(await other.evaluate(()=>window.received.text()),fixture.toString());
+  fs.unlinkSync(transfer);
+  console.log('PASS independent destination account, linked multi-part attachment and byte comparison');
 
   await app.close();app=null;
   require('./inspect-synthetic-profile')(directory,[auth.access_token,auth.refresh_token,password]);

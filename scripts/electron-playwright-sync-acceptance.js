@@ -65,7 +65,7 @@ async function seedGuest(page, label, hours) {
       subject: subject.name,
       durationSeconds: value * 3600,
       startTime: `2026-01-${String(index + 1).padStart(2, '0')}T10:00:00.000Z`,
-      endTime: `2026-01-${String(index + 1).padStart(2, '0')}T${String(10 + value).padStart(2, '0')}:00:00.000Z`,
+      endTime: new Date(Date.UTC(2026,0,index+1,10+value)).toISOString(),
       tag: label,
       updatedAt: new Date().toISOString(),
       deletedAt: null

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('logitDesktop', {
   developmentProfiles: () => ipcRenderer.invoke('development-list'),
   developmentSnapshot: name => ipcRenderer.invoke('development-read',name),
   developmentSpace: bytes => ipcRenderer.invoke('development-space',bytes),
+  independentFiles: (...args) => ipcRenderer.invoke('independent-files',...args),
   testMode: ipcRenderer.sendSync('logit-test-mode'),
   monitorKey: () => ipcRenderer.invoke('monitor-key'),
   openVideoWindow: customVideoUrl => ipcRenderer.send('open-video-window', customVideoUrl || null),

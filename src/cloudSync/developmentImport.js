@@ -10,7 +10,7 @@ const legacy=id=>!id || /^\w+:\d+$/.test(id);
 const canonical=value=>JSON.stringify(value,(_,item)=>item && typeof item==='object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(k=>[k,item[k]])) : item);
 
-function preferences(settings={}) {
+export function preferences(settings={}) {
   const values={};
   for (const [key,value] of Object.entries(settings)) {
     if (typeof value!=='string') continue;

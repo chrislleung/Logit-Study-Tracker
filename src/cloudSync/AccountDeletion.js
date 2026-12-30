@@ -1,9 +1,9 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useRef} from 'react';
 import Dexie from 'dexie';
 import {getProfileStorage,setProfileStorage,getRuntimeProfile,workspaceName} from './profile';
 import {createSupabaseClient,loadSession} from './supabaseClient';
-import {exportWorkspace,serializeWorkspace} from './portability';
-import {readPrivateAsset,lockWorkspace,wrapWorkspaceKey,unwrapWorkspaceKey,encryptJson,decryptJson} from './workspaceSecurity';
+import {retain,recover,localSource} from './IndependentRecovery';
+import {lockWorkspace,unwrapWorkspaceKey,decryptJson} from './workspaceSecurity';
 
 function archives() {
   const db=new Dexie('Logit-independent-'+getRuntimeProfile());
@@ -14,46 +14,32 @@ async function readCopy(record,password) {
   const key=await unwrapWorkspaceKey(record.wrap,password,record.id);
   return decryptJson(record,key,record.id);
 }
-async function retain(database,password) {
-  const data=await database.transaction('r',database.tables,async()=>{
-    const copy=JSON.parse(serializeWorkspace(await exportWorkspace(database)));
-    copy.assets={};
-    for (const key of await database.workspaceVault.toCollection().primaryKeys()) {
-      if (!/^asset:(portrait$|preferences$|document:|edition:)/.test(key)) continue;
-      copy.assets[key]=await readPrivateAsset(database,key.slice(6));
-    }
-    copy.review=await database.workspaceMeta.where('workspaceId').startsWith('review:').toArray();
-    return copy;
-  });
-  const id=window.crypto.randomUUID();
-  await window.logitDesktop.developmentSpace(new Blob([JSON.stringify(data)]).size);
-  const key=window.crypto.getRandomValues(new Uint8Array(32));
-  const wrap=await wrapWorkspaceKey(key,password,id);
-  const envelope=await encryptJson(data,key,id);
-  const local=archives();
-  try {
-    await local.copies.add({id,created:data.exportedAt,wrap,...envelope});
-    const verified=await readCopy(await local.copies.get(id),password);
-    if (JSON.stringify(verified)!==JSON.stringify(data)) throw Error('Archive could not be verified');
-  } finally { local.close(); }
-}
-
 export function IndependentCopies() {
   const [copies,setCopies]=useState([]);
   const [message,setMessage]=useState('');
   useEffect(()=>{
-    if (!getProfileStorage('hasIndependentArchive')) return;
     const local=archives();
-    local.copies.toArray().then(setCopies).catch(()=>setMessage('Archive unavailable')).finally(()=>local.close());
+    const previous=getProfileStorage('hasIndependentArchive')?local.copies.toArray():[];
+    Promise.all([previous,window.logitDesktop?.independentFiles?.('list') || []])
+      .then(([old,current])=>setCopies([...old,...current]))
+      .catch(()=>setMessage('Archive unavailable')).finally(()=>local.close());
   },[]);
   return <>
     {copies.map(copy=><details key={copy.id}>
       <summary>Independent copy · {new Date(copy.created).toLocaleString()}</summary>
+      {copy.parts && <button onClick={async()=>{
+        try {
+          const saved=await window.logitDesktop.independentFiles('export',copy.id);
+          setMessage(saved?'Encrypted copy saved.':'Save cancelled.');
+        } catch {setMessage('Could not save. Choose a new filename on a drive with free space.');}
+      }}>Save encrypted copy</button>}
       <form onSubmit={async event=>{
         event.preventDefault();
         const pin=event.target.elements.pin;
         try {
-          const data=await readCopy(copy,pin.value);
+          const source=copy.parts && await localSource(copy.id);
+          if(source.size>32*1024*1024) return setMessage('Use Save encrypted copy for archives over 32 MiB.');
+          const data=source?await recover(source,pin.value,null,null,true):await readCopy(copy,pin.value);
           pin.value='';
           const link=document.createElement('a');
           link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
@@ -86,6 +72,8 @@ export async function finishRemoval(database,job) {
 }
 
 export default function AccountDeletion({database,session}) {
+  const controller=useRef();
+  const [creating,setCreating]=useState(false);
   const [choice,setChoice]=useState('');
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
@@ -106,7 +94,11 @@ export default function AccountDeletion({database,session}) {
           await database.syncConflicts.where('status').equals('open').count())
         throw Error('Finish syncing and resolve outstanding conflicts before removing the workspace.');
       if (choice==='keep') {
-        await retain(database,form.pin.value);
+        controller.current=new AbortController();
+        setCreating(true);
+        try {await retain(database,form.pin.value,Number(form.partSize.value),controller.current.signal);}
+        finally {setCreating(false);}
+        controller.current.signal.throwIfAborted();
         setProfileStorage('hasIndependentArchive','1');
       }
       const job=await window.logitDesktop.accountRemoval('schedule',account);
@@ -139,12 +131,16 @@ export default function AccountDeletion({database,session}) {
         </select>
         {choice==='keep' && <>
           <p>Guest can export the archive with this passphrase. It contains academic records, review items, preferences and supported local media. Backups and login information are excluded. Lost passphrases cannot be recovered.</p>
+          <label>Encrypted part size<select name="partSize" defaultValue="262144">
+            <option value="65536">64 KiB</option><option value="262144">256 KiB</option><option value="1048576">1 MiB</option>
+          </select></label>
           <input required type="password" name="pin" minLength={12} aria-label="New archive passphrase"/>
           <input required type="password" name="repeat" minLength={12} aria-label="Repeat archive passphrase"/>
         </>}
         <input required type="email" name="identity" aria-label="Confirm account email"/>
         <button>Schedule account deletion</button>
       </fieldset>
+      {creating && <button type="button" onClick={()=>controller.current.abort()}>Cancel archive creation</button>}
     </form>
     {message && <p role="status">{message}</p>}
   </details>;

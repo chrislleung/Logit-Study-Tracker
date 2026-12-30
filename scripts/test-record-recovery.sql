@@ -3,13 +3,15 @@ begin;
 do $$
 declare
   uid uuid := gen_random_uuid();
+  sid uuid := gen_random_uuid();
   op uuid := gen_random_uuid();
   result record;
   deleted timestamptz;
 begin
   insert into auth.users(id) values(uid);
+  insert into auth.sessions(id,user_id,created_at,updated_at) values(sid,uid,now(),now());
   perform set_config('request.jwt.claim.sub',uid::text,true);
-  perform set_config('request.jwt.claims',jsonb_build_object('sub',uid,'session_id',gen_random_uuid())::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',uid,'session_id',sid)::text,true);
   perform public.logit_register_device('ignored','test','test',1);
   select * into result from public.logit_apply_mutation(op,'sessions','test','{"tag":"synthetic"}',null,'2000-01-01');
   assert result.accepted and result.record_version = 1;

@@ -49,7 +49,7 @@ export async function inspectMedia(source) {
   return Array.from(items.values());
 }
 
-async function describe(db,item) {
+export async function describe(db,item) {
   let existing=await readPrivateAsset(db,item.id);
   if (!existing && item.value.mediaId) {
     const legacy=await readPrivateAsset(db,'document:'+item.value.mediaId);

@@ -1,3 +1,4 @@
+import IndependentRecovery from './IndependentRecovery';
 import ArchiveMedia from './ArchiveMedia';
 import {startExchange} from './mediaExchange';
 import {useDiagnostics} from './Diagnostics';
@@ -334,6 +335,7 @@ export default function AccountPanel({ database, status, color = '#61dafb', back
         </div>
       </>}
       {!session && !database.__logitWorkspaceAccountId && <IndependentCopies/>}
+      {window.logitDesktop?.independentFiles && ((session && settings) || (!session && !database.__logitWorkspaceAccountId)) && <IndependentRecovery db={database}/>}
       {window.logitDesktop?.developmentProfiles && <DevelopmentImport db={database}/>}
       {google && <button onClick={() => window.logitDesktop.cancelGoogle()}>Cancel Google sign-in</button>}
       {message && <p role="status" style={{ color: color, fontSize: '0.8rem' }}>{message}</p>}
